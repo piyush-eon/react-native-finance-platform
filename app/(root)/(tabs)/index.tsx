@@ -1,8 +1,27 @@
+import { BudgetModal } from "@/components/BudgetModal";
+import { TransactionRow } from "@/components/TransactionRow";
+import { getCategoryConfig } from "@/constants/categories";
+import { useSupabase } from "@/hooks/useSupabase";
+import { getAccounts } from "@/lib/services/accounts";
+import { Budget, getBudget } from "@/lib/services/budgets";
+import { getTransactions, Transaction } from "@/lib/services/transactions";
 import { formatPrice } from "@/lib/utils";
+import { useUserStore } from "@/store/userStore";
 import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
+import { isSameMonth } from "date-fns";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { PieChart } from "react-native-gifted-charts";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 function getGreeting() {
@@ -13,43 +32,158 @@ function getGreeting() {
 }
 
 const QUICK_ACTIONS = [
-  { icon: "camera", label: "AI Recipt Scan" },
-  { icon: "mic", label: "Voice Entry" },
-  { icon: "plus", label: "Add Manually" },
+  {
+    icon: "camera",
+    label: "AI Receipt Scan",
+    action: "scan",
+    color: "#1A85FF",
+  },
+  {
+    icon: "mic",
+    label: "Voice Entry",
+    action: "voice",
+    color: "#FF6B4A",
+  },
+  {
+    icon: "plus",
+    label: "Add Manually",
+    action: "manual",
+    color: "#3DDC84",
+  },
 ] as const;
 
 export default function HomeScreen() {
   const { user } = useUser();
   const router = useRouter();
+  const supabase = useSupabase();
+  const currency = useUserStore((s) => s.currency);
 
-  // placeholders until wired to Supabase
-  const totalBalance = 84320;
-  const monthIncome = 42000;
-  const monthExpense = 18540;
+  const [totalBalance, setTotalBalance] = useState(0);
+  const [monthIncome, setMonthIncome] = useState(0);
+  const [monthExpense, setMonthExpense] = useState(0);
+  const [recentTransactions, setRecentTransactions] = useState<Transaction[]>(
+    []
+  );
+  const [monthTransactions, setMonthTransactions] = useState<Transaction[]>(
+    []
+  );
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [budgetModalOpen, setBudgetModalOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = useCallback(
+    async (isRefresh = false) => {
+      if (!user) return;
+
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+
+      try {
+        const [accounts, transactions, budgetRow] = await Promise.all([
+          getAccounts(supabase, user.id),
+          getTransactions(supabase, user.id, {}),
+          getBudget(supabase, user.id),
+        ]);
+        setBudget(budgetRow);
+
+        setTotalBalance(
+          accounts.reduce((sum, account) => sum + account.balance, 0)
+        );
+
+        const now = new Date();
+        const thisMonth = transactions.filter((tx) =>
+          isSameMonth(new Date(tx.date), now)
+        );
+
+        setMonthIncome(
+          thisMonth
+            .filter((tx) => tx.type === "INCOME")
+            .reduce((sum, tx) => sum + tx.amount, 0)
+        );
+        setMonthExpense(
+          thisMonth
+            .filter((tx) => tx.type === "EXPENSE")
+            .reduce((sum, tx) => sum + tx.amount, 0)
+        );
+
+        setRecentTransactions(transactions.slice(0, 5));
+        setMonthTransactions(thisMonth);
+      } catch {
+        // silently ignore - home screen shows zeros until the next refresh
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user, supabase]
+  );
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const expenseBreakdown = useMemo(() => {
+    const map: Record<string, number> = {};
+    monthTransactions
+      .filter((tx) => tx.type === "EXPENSE")
+      .forEach((tx) => {
+        map[tx.category] = (map[tx.category] ?? 0) + tx.amount;
+      });
+
+    return Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .map(([category, amount]) => ({
+        category: category as Transaction["category"],
+        amount,
+        color: getCategoryConfig(category as Transaction["category"]).color,
+      }));
+  }, [monthTransactions]);
 
   return (
     <SafeAreaView className="flex-1 bg-brand-bg" edges={["top"]}>
       <ScrollView
         className="flex-1 bg-brand-body"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadData(true)}
+          />
+        }
       >
         {/* Dark hero header */}
         <View className="bg-brand-bg rounded-b-[28px] px-5 pt-5 pb-[22px]">
           <View className="flex-row justify-between items-center mb-[22px]">
-            <View>
-              <Text className="text-brand-text-secondary text-xs">
-                {getGreeting()}
-              </Text>
-              <Text className="text-brand-text-primary text-base font-medium">
-                {user?.firstName ?? "there"}
-              </Text>
+            <Image
+              source={require("../../../assets/images/welth-light.png")}
+              style={{ width: 80, height: "100%" }}
+              contentFit="contain"
+            />
+            <View className="flex-row items-center gap-2.5">
+              <View className="items-end">
+                <Text className="text-brand-text-secondary text-xs">
+                  {getGreeting()}
+                </Text>
+                <Text className="text-brand-text-primary text-base font-medium">
+                  {user?.firstName ?? "there"}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => router.push("/(root)/(tabs)/profile")}
+                className="w-[38px] h-[38px] rounded-full bg-[#1A1D26] items-center justify-center overflow-hidden"
+              >
+                {user?.imageUrl && user.hasImage ? (
+                  <Image
+                    source={{ uri: user.imageUrl }}
+                    style={{ width: 38, height: 38 }}
+                    contentFit="cover"
+                  />
+                ) : (
+                  <Feather name="user" size={18} color="#8A8D96" />
+                )}
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity
-              onPress={() => router.push("/(root)/(tabs)/profile")}
-              className="w-[38px] h-[38px] rounded-full bg-[#1A1D26] items-center justify-center"
-            >
-              <Feather name="user" size={18} color="#8A8D96" />
-            </TouchableOpacity>
           </View>
 
           <View className="mb-[22px]">
@@ -57,19 +191,19 @@ export default function HomeScreen() {
               Total balance
             </Text>
             <Text className="text-brand-text-primary text-[38px] font-medium tracking-tight">
-              {formatPrice(totalBalance)}
+              {formatPrice(totalBalance, currency)}
             </Text>
             <View className="flex-row gap-3.5 mt-2.5">
               <View className="flex-row items-center gap-1.5">
                 <Feather name="arrow-up-right" size={14} color="#3DDC84" />
                 <Text className="text-brand-success text-[13px]">
-                  {formatPrice(monthIncome)}
+                  {formatPrice(monthIncome, currency)}
                 </Text>
               </View>
               <View className="flex-row items-center gap-1.5">
                 <Feather name="arrow-down-right" size={14} color="#FF6B4A" />
                 <Text className="text-brand-coral text-[13px]">
-                  {formatPrice(monthExpense)}
+                  {formatPrice(monthExpense, currency)}
                 </Text>
               </View>
             </View>
@@ -79,14 +213,22 @@ export default function HomeScreen() {
             {QUICK_ACTIONS.map((action) => (
               <TouchableOpacity
                 key={action.label}
-                className="flex-1 bg-brand-surface rounded-2xl border border-brand-surface-border py-3.5 items-center gap-1.5"
+                onPress={() =>
+                  router.push({
+                    pathname: "/(root)/(tabs)/add-transaction",
+                    params: { action: action.action },
+                  })
+                }
+                activeOpacity={0.75}
+                className="flex-1 bg-brand-surface rounded-2xl border border-brand-surface-border py-4 items-center gap-2"
               >
-                <Feather
-                  name={action.icon}
-                  size={20}
-                  color={action.icon === "plus" ? "#F2EFE9" : "#FF6B4A"}
-                />
-                <Text className="text-[#B8BAC2] text-[11px]">
+                <View
+                  className="w-9 h-9 rounded-full items-center justify-center"
+                  style={{ backgroundColor: `${action.color}26` }}
+                >
+                  <Feather name={action.icon} size={17} color={action.color} />
+                </View>
+                <Text className="text-[#B8BAC2] text-[11px] font-medium text-center">
                   {action.label}
                 </Text>
               </TouchableOpacity>
@@ -104,10 +246,93 @@ export default function HomeScreen() {
               <View className="w-[7px] h-[7px] rounded-full bg-brand-blue" />
             </View>
             <Text className="text-brand-text-muted text-[13px] flex-1">
-              Ask Welth anything about your money
+              Ask AI anything about your money
             </Text>
             <Feather name="arrow-right" size={16} color="#4A9EFF" />
           </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setBudgetModalOpen(true)}
+            activeOpacity={0.85}
+            className="bg-white rounded-[18px] border border-[#E8E6DF] p-4 mb-[18px]"
+          >
+            <View className="flex-row items-center justify-between mb-2.5">
+              <Text className="text-[#1A1D26] text-sm font-medium">
+                Monthly budget
+              </Text>
+              <Feather name="edit-2" size={13} color="#8A8D96" />
+            </View>
+
+            {budget ? (
+              <>
+                <Text className="text-brand-text-secondary text-xs mb-2">
+                  {formatPrice(monthExpense, currency)} of{" "}
+                  {formatPrice(budget.amount, currency)} spent
+                </Text>
+                <View className="h-2 rounded-full bg-[#F0EEE7] overflow-hidden">
+                  <View
+                    className="h-2 rounded-full"
+                    style={{
+                      width: `${Math.min(
+                        Math.round((monthExpense / budget.amount) * 100),
+                        100
+                      )}%`,
+                      backgroundColor:
+                        monthExpense >= budget.amount
+                          ? "#FF6B4A"
+                          : monthExpense >= budget.amount * 0.8
+                          ? "#F7DC6F"
+                          : "#3DDC84",
+                    }}
+                  />
+                </View>
+              </>
+            ) : (
+              <Text className="text-brand-text-secondary text-xs">
+                Tap to set a monthly spending budget
+              </Text>
+            )}
+          </TouchableOpacity>
+
+          {expenseBreakdown.length > 0 && (
+            <View className="bg-white rounded-[18px] border border-[#E8E6DF] p-4 mb-[18px]">
+              <Text className="text-[#1A1D26] text-sm font-medium mb-3">
+                Expense breakdown (this month)
+              </Text>
+              <View className="flex-row items-center">
+                <PieChart
+                  data={expenseBreakdown.map((c) => ({
+                    value: c.amount,
+                    color: c.color,
+                  }))}
+                  radius={60}
+                  innerRadius={38}
+                  innerCircleColor="#fff"
+                />
+                <View className="flex-1 ml-4 gap-1.5">
+                  {expenseBreakdown.slice(0, 6).map((c) => (
+                    <View
+                      key={c.category}
+                      className="flex-row items-center justify-between"
+                    >
+                      <View className="flex-row items-center gap-1.5">
+                        <View
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: c.color }}
+                        />
+                        <Text className="text-brand-text-secondary text-[11px]">
+                          {getCategoryConfig(c.category).label}
+                        </Text>
+                      </View>
+                      <Text className="text-brand-bg text-[11px] font-medium">
+                        {formatPrice(c.amount, currency)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
+          )}
 
           <View className="flex-row justify-between items-center mb-3">
             <Text className="text-[#1A1D26] text-sm font-medium">
@@ -120,9 +345,38 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Recent transactions list will render here once wired to Supabase */}
+          {loading ? (
+            <View className="items-center py-6">
+              <ActivityIndicator color="#4A9EFF" />
+            </View>
+          ) : recentTransactions.length === 0 ? (
+            <View className="items-center py-6">
+              <Feather name="inbox" size={28} color="#BDC3C7" />
+              <Text className="text-brand-text-muted text-sm mt-3">
+                No transactions yet
+              </Text>
+            </View>
+          ) : (
+            recentTransactions.map((tx) => (
+              <TransactionRow key={tx.id} tx={tx} />
+            ))
+          )}
         </View>
       </ScrollView>
+
+      {user && (
+        <BudgetModal
+          visible={budgetModalOpen}
+          budget={budget}
+          userId={user.id}
+          supabase={supabase}
+          onClose={() => setBudgetModalOpen(false)}
+          onSaved={() => {
+            setBudgetModalOpen(false);
+            loadData();
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

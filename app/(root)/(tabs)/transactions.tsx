@@ -1,136 +1,189 @@
-import { CategoryKey, getCategoryConfig } from "@/constants/categories";
-import { formatPrice } from "@/lib/utils";
+import { TransactionRow } from "@/components/TransactionRow";
+import { useSupabase } from "@/hooks/useSupabase";
+import { Account, getAccounts } from "@/lib/services/accounts";
+import {
+  deleteTransaction,
+  getTransactions,
+  Transaction,
+  TransactionType,
+} from "@/lib/services/transactions";
+import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
-import { FlatList, Text, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { eachDayOfInterval, format, startOfDay, startOfMonth } from "date-fns";
+import { BarChart } from "react-native-gifted-charts";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-type TxRow = {
-  id: string;
-  type: "INCOME" | "EXPENSE";
-  amount: number;
-  category: CategoryKey;
-  description: string | null;
-  date: string;
-  input_method: "MANUAL" | "RECEIPT_SCAN" | "VOICE" | "PDF_IMPORT";
-  is_flagged: boolean;
-  flag_reason: string | null;
-};
-
-// placeholder rows until wired to Supabase
-const MOCK_TRANSACTIONS: TxRow[] = [
-  {
-    id: "1",
-    type: "EXPENSE",
-    amount: 450,
-    category: "food",
-    description: "Swiggy order",
-    date: new Date().toISOString(),
-    input_method: "RECEIPT_SCAN",
-    is_flagged: false,
-    flag_reason: null,
-  },
-  {
-    id: "2",
-    type: "INCOME",
-    amount: 42000,
-    category: "salary",
-    description: "Monthly salary",
-    date: new Date().toISOString(),
-    input_method: "MANUAL",
-    is_flagged: false,
-    flag_reason: null,
-  },
-  {
-    id: "3",
-    type: "EXPENSE",
-    amount: 1200,
-    category: "shopping",
-    description: "Duplicate charge?",
-    date: new Date().toISOString(),
-    input_method: "VOICE",
-    is_flagged: true,
-    flag_reason: "Possible duplicate of a transaction from yesterday",
-  },
-];
-
-const INPUT_METHOD_ICON: Record<
-  TxRow["input_method"],
-  keyof typeof Feather.glyphMap
-> = {
-  MANUAL: "edit-3",
-  RECEIPT_SCAN: "camera",
-  VOICE: "mic",
-  PDF_IMPORT: "file-text",
-};
 
 const FILTERS = ["All", "Income", "Expense"] as const;
 
-function TransactionRow({ tx }: { tx: TxRow }) {
-  const config = getCategoryConfig(tx.category);
-  const isIncome = tx.type === "INCOME";
+function dayKey(date: Date) {
+  return format(date, "yyyy-MM-dd");
+}
 
-  return (
-    <TouchableOpacity className="flex-row items-center bg-white rounded-2xl border border-[#E8E6DF] px-3.5 py-4 mb-2.5">
-      <View
-        className="w-10 h-10 rounded-full items-center justify-center mr-3"
-        style={{ backgroundColor: `${config.color}22` }}
-      >
-        <Text className="text-lg">{config.icon}</Text>
-      </View>
-
-      <View className="flex-1">
-        <Text className="text-brand-bg text-sm font-medium" numberOfLines={1}>
-          {tx.description || config.label}
-        </Text>
-        <View className="flex-row items-center gap-1.5 mt-0.5">
-          <Feather
-            name={INPUT_METHOD_ICON[tx.input_method]}
-            size={11}
-            color="#8A8D96"
-          />
-          <Text className="text-brand-text-muted text-[11px]">
-            {config.label}
-          </Text>
-          {tx.is_flagged && (
-            <View className="flex-row items-center gap-1 ml-1">
-              <Feather name="alert-triangle" size={11} color="#FF6B4A" />
-              <Text className="text-brand-coral text-[11px]">Flagged</Text>
-            </View>
-          )}
-        </View>
-      </View>
-
-      <Text
-        className={`text-sm font-medium ${
-          isIncome ? "text-brand-success" : "text-brand-coral"
-        }`}
-      >
-        {isIncome ? "+" : "-"}
-        {formatPrice(tx.amount)}
-      </Text>
-    </TouchableOpacity>
+function currentMonthDays() {
+  const today = startOfDay(new Date());
+  return eachDayOfInterval({ start: startOfMonth(today), end: today }).map(
+    (d) => ({ key: dayKey(d), label: format(d, "d MMM") })
   );
 }
 
 export default function TransactionsScreen() {
+  const { user } = useUser();
+  const supabase = useSupabase();
+  const router = useRouter();
+
   const [activeFilter, setActiveFilter] =
     useState<(typeof FILTERS)[number]>("All");
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
-  const filtered = MOCK_TRANSACTIONS.filter((tx) => {
-    if (activeFilter === "All") return true;
-    if (activeFilter === "Income") return tx.type === "INCOME";
-    return tx.type === "EXPENSE";
-  });
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(false);
+
+  const typeFilter: TransactionType | null =
+    activeFilter === "Income"
+      ? "INCOME"
+      : activeFilter === "Expense"
+      ? "EXPENSE"
+      : null;
+
+  const loadData = useCallback(
+    async (isRefresh = false) => {
+      if (!user) return;
+
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(false);
+
+      try {
+        const [txs, accs] = await Promise.all([
+          getTransactions(supabase, user.id, {
+            type: typeFilter,
+            accountId: activeAccountId,
+          }),
+          getAccounts(supabase, user.id),
+        ]);
+        setTransactions(txs);
+        setAccounts(accs);
+      } catch {
+        setError(true);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user, supabase, typeFilter, activeAccountId]
+  );
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const filteredTransactions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return transactions;
+    return transactions.filter(
+      (tx) =>
+        tx.description?.toLowerCase().includes(q) ||
+        tx.category.toLowerCase().includes(q)
+    );
+  }, [transactions, search]);
+
+  const dailyIncomeExpense = useMemo(() => {
+    const days = currentMonthDays();
+    return days.flatMap(({ key, label }) => {
+      const income = transactions
+        .filter(
+          (tx) => tx.type === "INCOME" && dayKey(new Date(tx.date)) === key
+        )
+        .reduce((sum, tx) => sum + tx.amount, 0);
+      const expense = transactions
+        .filter(
+          (tx) => tx.type === "EXPENSE" && dayKey(new Date(tx.date)) === key
+        )
+        .reduce((sum, tx) => sum + tx.amount, 0);
+      return [
+        { value: income, label, frontColor: "#3DDC84" },
+        { value: expense, frontColor: "#FF6B4A" },
+      ];
+    });
+  }, [transactions]);
+
+  const handleDelete = (tx: Transaction) => {
+    Alert.alert(
+      "Delete transaction",
+      "Are you sure you want to delete this transaction?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            const { error: deleteError } = await deleteTransaction(
+              supabase,
+              tx.id,
+              tx.account_id,
+              tx.amount,
+              tx.type
+            );
+            if (deleteError) {
+              Alert.alert("Error", "Couldn't delete this transaction.");
+              return;
+            }
+            loadData();
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-brand-body" edges={["top"]}>
       <View className="px-5 pt-3 pb-2">
-        <Text className="text-brand-bg text-xl font-semibold mb-3">
-          Transactions
-        </Text>
+        <View className="flex-row items-center justify-between mb-3">
+          <Text className="text-brand-bg text-xl font-semibold">
+            Transactions
+          </Text>
+          <TouchableOpacity
+            onPress={() => {}}
+            className="w-9 h-9 rounded-full bg-white border border-[#E8E6DF] items-center justify-center"
+          >
+            <Feather name="download" size={15} color="#5C5F68" />
+          </TouchableOpacity>
+        </View>
 
-        <View className="flex-row gap-2">
+        <View className="flex-row items-center gap-2 bg-white rounded-xl border border-[#E8E6DF] px-3.5 py-2.5 mb-2.5">
+          <Feather name="search" size={15} color="#8A8D96" />
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search transactions"
+            placeholderTextColor="#8A8D96"
+            className="flex-1 text-xs text-brand-bg"
+          />
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => setSearch("")}>
+              <Feather name="x" size={15} color="#8A8D96" />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View className="flex-row gap-2 mb-2.5">
           {FILTERS.map((filter) => (
             <TouchableOpacity
               key={filter}
@@ -153,29 +206,143 @@ export default function TransactionsScreen() {
             </TouchableOpacity>
           ))}
         </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View className="flex-row gap-2">
+            <TouchableOpacity
+              onPress={() => setActiveAccountId(null)}
+              className={`px-3.5 py-1.5 rounded-full border ${
+                activeAccountId === null
+                  ? "bg-brand-bg border-brand-bg"
+                  : "bg-white border-[#E8E6DF]"
+              }`}
+            >
+              <Text
+                className={`text-xs ${
+                  activeAccountId === null
+                    ? "text-white"
+                    : "text-brand-text-secondary"
+                }`}
+              >
+                All Accounts
+              </Text>
+            </TouchableOpacity>
+            {accounts.map((account) => (
+              <TouchableOpacity
+                key={account.id}
+                onPress={() => setActiveAccountId(account.id)}
+                className={`px-3.5 py-1.5 rounded-full border ${
+                  activeAccountId === account.id
+                    ? "bg-brand-bg border-brand-bg"
+                    : "bg-white border-[#E8E6DF]"
+                }`}
+              >
+                <Text
+                  className={`text-xs ${
+                    activeAccountId === account.id
+                      ? "text-white"
+                      : "text-brand-text-secondary"
+                  }`}
+                >
+                  {account.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </ScrollView>
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <TransactionRow tx={item} />}
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 8,
-          paddingBottom: 100,
-        }}
-        ListEmptyComponent={
-          <View className="items-center justify-center py-20">
-            <Feather name="inbox" size={32} color="#BDC3C7" />
-            <Text className="text-brand-text-muted text-sm mt-3">
-              No transactions yet
-            </Text>
-          </View>
-        }
-      />
+      {loading ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator color="#4A9EFF" />
+        </View>
+      ) : error ? (
+        <View className="flex-1 items-center justify-center px-10">
+          <Feather name="alert-circle" size={32} color="#FF6B4A" />
+          <Text className="text-brand-text-muted text-sm mt-3 text-center">
+            Couldn&apos;t load transactions.
+          </Text>
+          <TouchableOpacity
+            onPress={() => loadData()}
+            className="mt-4 bg-brand-bg rounded-full px-4 py-2"
+          >
+            <Text className="text-white text-xs font-medium">Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <FlatList
+          data={filteredTransactions}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <TransactionRow tx={item} onDelete={() => handleDelete(item)} />
+          )}
+          contentContainerStyle={{
+            paddingHorizontal: 20,
+            paddingTop: 8,
+            paddingBottom: 100,
+          }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadData(true)}
+            />
+          }
+          ListHeaderComponent={
+            transactions.length > 0 ? (
+              <View className="bg-white rounded-2xl border border-[#E8E6DF] p-4 mb-4">
+                <View className="flex-row justify-between items-center mb-3">
+                  <Text className="text-brand-bg text-xs font-medium">
+                    Daily income vs expense
+                  </Text>
+                  <View className="flex-row gap-3">
+                    <View className="flex-row items-center gap-1">
+                      <View className="w-2 h-2 rounded-full bg-brand-success" />
+                      <Text className="text-[10px] text-brand-text-secondary">
+                        Income
+                      </Text>
+                    </View>
+                    <View className="flex-row items-center gap-1">
+                      <View className="w-2 h-2 rounded-full bg-brand-coral" />
+                      <Text className="text-[10px] text-brand-text-secondary">
+                        Expense
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <BarChart
+                    data={dailyIncomeExpense}
+                    width={Math.max(dailyIncomeExpense.length * 9, 280)}
+                    height={120}
+                    barWidth={6}
+                    spacing={4}
+                    hideYAxisText
+                    xAxisColor="#E8E6DF"
+                    yAxisColor="transparent"
+                    rulesColor="#F0EEE7"
+                    noOfSections={3}
+                    xAxisLabelTextStyle={{ color: "#8A8D96", fontSize: 7 }}
+                    isThreeD={false}
+                    roundedTop
+                  />
+                </ScrollView>
+              </View>
+            ) : null
+          }
+          ListEmptyComponent={
+            <View className="items-center justify-center py-20">
+              <Feather name="inbox" size={32} color="#BDC3C7" />
+              <Text className="text-brand-text-muted text-sm mt-3">
+                {search ? "No matching transactions" : "No transactions yet"}
+              </Text>
+            </View>
+          }
+        />
+      )}
 
-      {/* Add transaction FAB - will open bottom sheet (manual / scan / voice) */}
+      {/* Add transaction FAB - navigates to the Add tab */}
       <TouchableOpacity
+        onPress={() => router.push("/(root)/(tabs)/add-transaction")}
         className="absolute right-5 w-14 h-14 rounded-full bg-brand-bg items-center justify-center shadow-lg"
         style={{ bottom: 90 }}
         activeOpacity={0.85}

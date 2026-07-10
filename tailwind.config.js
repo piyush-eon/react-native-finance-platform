@@ -17,7 +17,7 @@ module.exports = {
           "text-primary": "#F2EFE9",
           "text-secondary": "#8A8D96",
           "text-muted": "#5C5F68",
-          blue: "#4A9EFF",
+          blue: "#1A85FF",
           coral: "#FF6B4A",
           success: "#3DDC84",
         },

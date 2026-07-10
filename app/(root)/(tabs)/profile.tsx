@@ -1,9 +1,17 @@
+import { AccountModal } from "@/components/AccountModal";
+import { CurrencyPicker } from "@/components/CurrencyPicker";
+import { useSupabase } from "@/hooks/useSupabase";
+import { Account, AccountType, getAccounts, setDefaultAccount } from "@/lib/services/accounts";
+import { formatPrice } from "@/lib/utils";
 import { useUserStore } from "@/store/userStore";
 import { useAuth, useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   ScrollView,
   Switch,
@@ -13,33 +21,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type AccountRow = {
-  id: string;
-  name: string;
-  type: "CASH" | "BANK" | "CREDIT_CARD" | "SAVINGS";
-  balance: number;
-  is_default: boolean;
+const ACCOUNT_ICON: Record<AccountType, keyof typeof Feather.glyphMap> = {
+  CASH: "dollar-sign",
+  BANK: "home",
+  CREDIT_CARD: "credit-card",
+  SAVINGS: "shield",
 };
-
-// placeholder until wired to Supabase accounts table
-const MOCK_ACCOUNTS: AccountRow[] = [
-  { id: "1", name: "Cash", type: "CASH", balance: 4320, is_default: true },
-  {
-    id: "2",
-    name: "HDFC Savings",
-    type: "BANK",
-    balance: 80000,
-    is_default: false,
-  },
-];
-
-const ACCOUNT_ICON: Record<AccountRow["type"], keyof typeof Feather.glyphMap> =
-  {
-    CASH: "dollar-sign",
-    BANK: "home",
-    CREDIT_CARD: "credit-card",
-    SAVINGS: "shield",
-  };
 
 function SectionLabel({ children }: { children: string }) {
   return (
@@ -94,8 +81,72 @@ export default function ProfileScreen() {
   const { user } = useUser();
   const { signOut } = useAuth();
   const router = useRouter();
+  const supabase = useSupabase();
   const currency = useUserStore((state) => state.currency);
+  const setCurrency = useUserStore((state) => state.setCurrency);
   const [biometricLock, setBiometricLock] = useState(false);
+
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const fetchAccounts = useCallback(async () => {
+    if (!user) return;
+    setLoadingAccounts(true);
+    try {
+      const data = await getAccounts(supabase, user.id);
+      setAccounts(data);
+    } catch {
+      Alert.alert("Error", "Couldn't load your accounts.");
+    } finally {
+      setLoadingAccounts(false);
+    }
+  }, [supabase, user]);
+
+  useEffect(() => {
+    fetchAccounts();
+  }, [fetchAccounts]);
+
+  const handlePickAvatar = async () => {
+    if (!user) return;
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Permission needed",
+        "Allow photo library access to set a profile picture."
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+      base64: true,
+    });
+    if (result.canceled) return;
+
+    setUploadingAvatar(true);
+    try {
+      const asset = result.assets[0];
+      const filename = asset.uri.split("/").pop() || "avatar.jpg";
+      const match = /\.(\w+)$/.exec(filename);
+      const mimeType = match ? `image/${match[1]}` : "image/jpeg";
+      const dataUrl = `data:${mimeType};base64,${asset.base64}`;
+
+      await user.setProfileImage({ file: dataUrl });
+    } catch (err) {
+      console.error("Avatar upload failed:", err);
+      Alert.alert("Error", "Couldn't upload your photo. Please try again.");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleSignOut = () => {
     Alert.alert("Sign out", "Are you sure you want to sign out?", [
@@ -111,6 +162,37 @@ export default function ProfileScreen() {
     ]);
   };
 
+  const closeModal = () => {
+    setModalVisible(false);
+    setEditingAccount(null);
+  };
+
+  const handleMadeDefault = async () => {
+    if (!user || !editingAccount) return;
+    try {
+      await setDefaultAccount(supabase, user.id, editingAccount.id);
+      closeModal();
+      fetchAccounts();
+    } catch {
+      Alert.alert("Error", "Couldn't set this as the default account.");
+    }
+  };
+
+  const handleCurrencySelect = async (selected: { code: string }) => {
+    setCurrencyPickerOpen(false);
+    if (!user) return;
+    try {
+      const { error } = await supabase
+        .from("users")
+        .update({ currency: selected.code })
+        .eq("clerk_id", user.id);
+      if (error) throw error;
+      setCurrency(selected.code);
+    } catch {
+      Alert.alert("Error", "Couldn't update your currency.");
+    }
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-brand-body" edges={["top"]}>
       <ScrollView
@@ -122,16 +204,36 @@ export default function ProfileScreen() {
         </View>
 
         {/* User card */}
-        <View className="mx-5 mt-2 bg-brand-bg rounded-2xl p-4 flex-row items-center gap-3.5">
-          <View className="w-14 h-14 rounded-full bg-[#1A1D26] items-center justify-center">
-            <Feather name="user" size={22} color="#8A8D96" />
-          </View>
-          <View className="flex-1">
-            <Text className="text-white text-base font-medium">
-              {user?.firstName} {user?.lastName}
-            </Text>
+        <View className="mx-5 mt-2 bg-brand-bg rounded-2xl px-5 py-6 items-center">
+          <TouchableOpacity
+            onPress={handlePickAvatar}
+            disabled={uploadingAvatar}
+            activeOpacity={0.8}
+            className="w-20 h-20 rounded-full bg-[#1A1D26] items-center justify-center overflow-hidden border-2 border-[#2A2E3A]"
+          >
+            {uploadingAvatar ? (
+              <ActivityIndicator color="#8A8D96" />
+            ) : user?.imageUrl && user.hasImage ? (
+              <Image
+                source={{ uri: user.imageUrl }}
+                style={{ width: 80, height: 80 }}
+                contentFit="cover"
+              />
+            ) : (
+              <Feather name="user" size={30} color="#8A8D96" />
+            )}
+            <View className="absolute bottom-0 inset-x-0 h-6 bg-black/50 items-center justify-center">
+              <Feather name="camera" size={13} color="#F2EFE9" />
+            </View>
+          </TouchableOpacity>
+
+          <Text className="text-white text-2xl font-bold mt-3.5">
+            {user?.firstName} {user?.lastName}
+          </Text>
+          <View className="flex-row items-center gap-1.5 mt-1">
+            <Feather name="mail" size={11} color="#8A8D96" />
             <Text
-              className="text-brand-text-secondary text-xs mt-0.5"
+              className="text-brand-text-secondary text-xs"
               numberOfLines={1}
             >
               {user?.emailAddresses?.[0]?.emailAddress}
@@ -142,16 +244,32 @@ export default function ProfileScreen() {
         {/* Accounts */}
         <SectionLabel>Accounts</SectionLabel>
         <View className="mx-5 rounded-2xl overflow-hidden border border-[#E8E6DF]">
-          {MOCK_ACCOUNTS.map((account) => (
-            <Row
-              key={account.id}
-              icon={ACCOUNT_ICON[account.type]}
-              label={account.name + (account.is_default ? " (default)" : "")}
-              value={`₹${account.balance.toLocaleString()}`}
-              onPress={() => {}}
-            />
-          ))}
-          <Row icon="plus" label="Add account" onPress={() => {}} />
+          {loadingAccounts ? (
+            <View className="bg-white px-4 py-5 items-center">
+              <ActivityIndicator color="#5C5F68" />
+            </View>
+          ) : (
+            accounts.map((account) => (
+              <Row
+                key={account.id}
+                icon={ACCOUNT_ICON[account.type]}
+                label={account.name + (account.is_default ? " (default)" : "")}
+                value={formatPrice(account.balance, currency)}
+                onPress={() => {
+                  setEditingAccount(account);
+                  setModalVisible(true);
+                }}
+              />
+            ))
+          )}
+          <Row
+            icon="plus"
+            label="Add account"
+            onPress={() => {
+              setEditingAccount(null);
+              setModalVisible(true);
+            }}
+          />
         </View>
 
         {/* Preferences */}
@@ -161,7 +279,7 @@ export default function ProfileScreen() {
             icon="dollar-sign"
             label="Currency"
             value={currency}
-            onPress={() => {}}
+            onPress={() => setCurrencyPickerOpen(true)}
           />
 
           <View className="flex-row items-center bg-white px-4 py-3.5">
@@ -171,12 +289,6 @@ export default function ProfileScreen() {
             <Text className="flex-1 text-sm text-brand-bg">Biometric lock</Text>
             <Switch value={biometricLock} onValueChange={setBiometricLock} />
           </View>
-        </View>
-
-        {/* Data */}
-        <SectionLabel>Data</SectionLabel>
-        <View className="mx-5 rounded-2xl overflow-hidden border border-[#E8E6DF]">
-          <Row icon="download" label="Export as CSV" onPress={() => {}} />
         </View>
 
         {/* Account actions */}
@@ -191,6 +303,32 @@ export default function ProfileScreen() {
           />
         </View>
       </ScrollView>
+
+      {user && (
+        <AccountModal
+          visible={modalVisible}
+          account={editingAccount}
+          userId={user.id}
+          supabase={supabase}
+          onClose={closeModal}
+          onSaved={() => {
+            closeModal();
+            fetchAccounts();
+          }}
+          onDeleted={() => {
+            closeModal();
+            fetchAccounts();
+          }}
+          onMadeDefault={handleMadeDefault}
+        />
+      )}
+
+      <CurrencyPicker
+        visible={currencyPickerOpen}
+        selectedCode={currency}
+        onSelect={handleCurrencySelect}
+        onClose={() => setCurrencyPickerOpen(false)}
+      />
     </SafeAreaView>
   );
 }

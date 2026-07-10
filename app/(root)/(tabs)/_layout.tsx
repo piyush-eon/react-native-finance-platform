@@ -19,13 +19,13 @@ export default function TabsLayout() {
         <Icon sf="list.bullet" />
         <Label>Transactions</Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="add-transaction">
+        <Icon sf="plus.circle.fill" />
+        <Label>Add</Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="assistant">
         <Icon sf="bolt.fill" />
         <Label>Assistant</Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="budgets">
-        <Icon sf="chart.pie.fill" />
-        <Label>Budgets</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="profile">
         <Icon sf="person.fill" />

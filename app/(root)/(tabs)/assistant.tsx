@@ -1,6 +1,13 @@
+import { useSupabase } from "@/hooks/useSupabase";
+import { askAssistant } from "@/lib/services/assistant";
+import { getBudget } from "@/lib/services/budgets";
+import { getTransactions } from "@/lib/services/transactions";
+import { useUserStore } from "@/store/userStore";
+import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -28,7 +35,7 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     id: "welcome",
     role: "assistant",
     content:
-      "Hi! Ask me anything about your spending, budgets, or import a bank statement PDF below.",
+      "Hi! Ask me anything about your spending or budgets in last 30 days.",
   },
 ];
 
@@ -50,11 +57,16 @@ function MessageBubble({ message }: { message: ChatMessage }) {
 }
 
 export default function AssistantScreen() {
+  const { user } = useUser();
+  const supabase = useSupabase();
+  const currency = useUserStore((s) => s.currency);
+
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
 
-  const sendMessage = (text: string) => {
-    if (!text.trim()) return;
+  const sendMessage = async (text: string) => {
+    if (!text.trim() || sending || !user) return;
     const userMsg: ChatMessage = {
       id: Date.now().toString(),
       role: "user",
@@ -62,36 +74,37 @@ export default function AssistantScreen() {
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    setSending(true);
 
-    // placeholder - wire this to Gemini 3.1 Flash Lite with transaction context
-    setTimeout(() => {
+    try {
+      const [transactions, budget] = await Promise.all([
+        getTransactions(supabase, user.id, {}),
+        getBudget(supabase, user.id),
+      ]);
+      const reply = await askAssistant(text, transactions, budget, currency);
+      setMessages((prev) => [
+        ...prev,
+        { id: (Date.now() + 1).toString(), role: "assistant", content: reply },
+      ]);
+    } catch (err) {
+      console.error("Assistant error:", err);
       setMessages((prev) => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           role: "assistant",
-          content:
-            "This is a placeholder response. Once wired up, I'll answer using your real transaction data.",
+          content: "Sorry, something went wrong answering that. Try again.",
         },
       ]);
-    }, 500);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
     <SafeAreaView className="flex-1 bg-brand-body" edges={["top"]}>
       <View className="px-5 pt-3 pb-2">
         <Text className="text-brand-bg text-xl font-semibold">Assistant</Text>
-      </View>
-
-      {/* PDF import entry point */}
-      <View className="px-5 mb-2">
-        <TouchableOpacity className="flex-row items-center gap-2 bg-white rounded-xl border border-[#E8E6DF] px-3.5 py-2.5">
-          <Feather name="file-text" size={15} color="#4A9EFF" />
-          <Text className="text-brand-text-secondary text-xs flex-1">
-            Import a bank or UPI statement (PDF)
-          </Text>
-          <Feather name="chevron-right" size={14} color="#8A8D96" />
-        </TouchableOpacity>
       </View>
 
       <KeyboardAvoidingView
@@ -108,6 +121,13 @@ export default function AssistantScreen() {
             paddingTop: 8,
             paddingBottom: 12,
           }}
+          ListFooterComponent={
+            sending ? (
+              <View className="self-start mb-3 bg-white border border-[#E8E6DF] rounded-2xl px-3.5 py-2.5">
+                <ActivityIndicator size="small" color="#4A9EFF" />
+              </View>
+            ) : null
+          }
         />
 
         {messages.length <= 1 && (
@@ -136,13 +156,16 @@ export default function AssistantScreen() {
             onChangeText={setInput}
             placeholder="Ask about your money..."
             placeholderTextColor="#8A8D96"
+            editable={!sending}
             className="flex-1 bg-white border border-[#E8E6DF] rounded-full px-4 py-3 text-sm text-brand-bg"
             onSubmitEditing={() => sendMessage(input)}
             returnKeyType="send"
           />
           <TouchableOpacity
             onPress={() => sendMessage(input)}
+            disabled={sending}
             className="w-11 h-11 rounded-full bg-brand-bg items-center justify-center"
+            style={{ opacity: sending ? 0.6 : 1 }}
           >
             <Feather name="arrow-up" size={18} color="#fff" />
           </TouchableOpacity>

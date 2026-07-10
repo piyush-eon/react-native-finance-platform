@@ -1,6 +1,8 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useSignIn } from "@clerk/expo";
+import { codeSchema, signInSchema, SignInFormValues } from "@/lib/schemas/auth";
 import { Link, useRouter } from "expo-router";
-import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import {
   ActivityIndicator,
   Image,
@@ -16,14 +18,30 @@ export default function SignInScreen() {
   const { signIn, errors, fetchStatus } = useSignIn();
   const router = useRouter();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const {
+    control,
+    handleSubmit,
+    formState: { errors: formErrors },
+  } = useForm<SignInFormValues>({
+    resolver: zodResolver(signInSchema),
+    mode: "onBlur",
+    defaultValues: { email: "", password: "" },
+  });
 
-  const onSignInPress = async () => {
+  const {
+    control: codeControl,
+    handleSubmit: handleCodeSubmit,
+    formState: { errors: codeErrors },
+  } = useForm<{ code: string }>({
+    resolver: zodResolver(codeSchema),
+    mode: "onBlur",
+    defaultValues: { code: "" },
+  });
+
+  const onSignInPress = async (values: SignInFormValues) => {
     const { error } = await signIn.password({
-      emailAddress: email,
-      password,
+      emailAddress: values.email,
+      password: values.password,
     });
     if (error) return;
 
@@ -52,7 +70,7 @@ export default function SignInScreen() {
     }
   };
 
-  const onVerifyPress = async () => {
+  const onVerifyPress = async ({ code }: { code: string }) => {
     await signIn.mfa.verifyEmailCode({ code });
 
     if (signIn.status === "complete") {
@@ -75,53 +93,69 @@ export default function SignInScreen() {
 
   if (signIn.status === "needs_client_trust") {
     return (
-      <View className="flex-1 justify-center items-center bg-brand-body px-6">
-        <Image
-          source={require("../../assets/images/welth.png")}
-          className="w-32 h-16 mb-8"
-          resizeMode="contain"
-        />
-        <Text className="text-2xl font-semibold text-[#1A1D26] mb-2">
-          Verify your account
-        </Text>
-
-        <TextInput
-          className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-4 text-[#1A1D26]"
-          placeholder="Enter verification code"
-          placeholderTextColor="#8A8D96"
-          keyboardType="number-pad"
-          value={code}
-          onChangeText={setCode}
-        />
-        {errors.fields.code && (
-          <Text className="text-brand-coral mb-4 text-sm">
-            {errors.fields.code.message}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        className="flex-1 bg-brand-body"
+      >
+        <View className="flex-1 justify-center px-6 -mt-16">
+          <Image
+            source={require("../../assets/images/welth.png")}
+            className="w-36 h-16 mb-8"
+            resizeMode="contain"
+          />
+          <Text className="text-3xl font-bold text-[#1A1D26] mb-2 leading-tight">
+            Verify your account
           </Text>
-        )}
 
-        <TouchableOpacity
-          onPress={onVerifyPress}
-          disabled={isLoading}
-          className="w-full bg-brand-blue py-4 rounded-xl items-center mb-4"
-        >
-          {isLoading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text className="text-white font-semibold text-base">Verify</Text>
+          <Controller
+            control={codeControl}
+            name="code"
+            render={({ field: { value, onChange } }) => (
+              <TextInput
+                className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-4 text-[#1A1D26]"
+                placeholder="Enter verification code"
+                placeholderTextColor="#8A8D96"
+                keyboardType="number-pad"
+                value={value}
+                onChangeText={onChange}
+              />
+            )}
+          />
+          {codeErrors.code && (
+            <Text className="text-brand-coral mb-4 text-sm">
+              {codeErrors.code.message}
+            </Text>
           )}
-        </TouchableOpacity>
+          {errors.fields.code && (
+            <Text className="text-brand-coral mb-4 text-sm">
+              {errors.fields.code.message}
+            </Text>
+          )}
 
-        <TouchableOpacity
-          onPress={() => signIn.mfa.sendEmailCode()}
-          className="py-2 mb-2"
-        >
-          <Text className="text-brand-blue text-sm">I need a new code</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleCodeSubmit(onVerifyPress)}
+            disabled={isLoading}
+            className="w-full bg-brand-blue py-4 rounded-xl items-center mb-4"
+          >
+            {isLoading ? (
+              <ActivityIndicator color="white" />
+            ) : (
+              <Text className="text-white font-semibold text-base">Verify</Text>
+            )}
+          </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => signIn.reset()} className="py-2">
-          <Text className="text-brand-blue text-sm">Start over</Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            onPress={() => signIn.mfa.sendEmailCode()}
+            className="py-2 mb-2"
+          >
+            <Text className="text-brand-blue text-sm">I need a new code</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={() => signIn.reset()} className="py-2">
+            <Text className="text-brand-blue text-sm">Start over</Text>
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -130,42 +164,64 @@ export default function SignInScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-brand-body"
     >
-      <View className="flex-1 justify-center bg-brand-body px-6 py-12">
+      <View className="flex-1 justify-center px-6 -mt-16">
         <Image
           source={require("../../assets/images/welth.png")}
           className="w-36 h-16 mb-8"
           resizeMode="contain"
         />
-        <Text className="text-3xl font-semibold text-[#1A1D26] mb-2">
+        <Text className="text-3xl font-bold text-[#1A1D26] mb-2 leading-tight">
           Welcome back
         </Text>
-        <Text className="text-brand-text-muted mb-8">
+        <Text className="text-brand-text-muted text-base mb-8">
           Sign in to your account
         </Text>
 
-        <TextInput
-          className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-4 text-[#1A1D26]"
-          placeholder="Email address"
-          placeholderTextColor="#8A8D96"
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
+        <Controller
+          control={control}
+          name="email"
+          render={({ field: { value, onChange } }) => (
+            <TextInput
+              className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-1 text-[#1A1D26]"
+              placeholder="Email address"
+              placeholderTextColor="#8A8D96"
+              value={value}
+              onChangeText={onChange}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+          )}
         />
+        {formErrors.email && (
+          <Text className="text-brand-coral mb-4 text-sm">
+            {formErrors.email.message}
+          </Text>
+        )}
         {errors.fields.identifier && (
           <Text className="text-brand-coral mb-4 text-sm">
             {errors.fields.identifier.message}
           </Text>
         )}
 
-        <TextInput
-          className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-6 text-[#1A1D26]"
-          placeholder="Password"
-          placeholderTextColor="#8A8D96"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
+        <Controller
+          control={control}
+          name="password"
+          render={({ field: { value, onChange } }) => (
+            <TextInput
+              className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-1 text-[#1A1D26]"
+              placeholder="Password"
+              placeholderTextColor="#8A8D96"
+              value={value}
+              onChangeText={onChange}
+              secureTextEntry
+            />
+          )}
         />
+        {formErrors.password && (
+          <Text className="text-brand-coral mb-4 text-sm">
+            {formErrors.password.message}
+          </Text>
+        )}
         {errors.fields.password && (
           <Text className="text-brand-coral mb-4 text-sm">
             {errors.fields.password.message}
@@ -173,7 +229,7 @@ export default function SignInScreen() {
         )}
 
         <TouchableOpacity
-          onPress={onSignInPress}
+          onPress={handleSubmit(onSignInPress)}
           disabled={isLoading}
           className="w-full bg-brand-blue py-4 rounded-xl items-center mb-4"
         >
