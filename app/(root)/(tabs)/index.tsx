@@ -1,10 +1,10 @@
 import { BudgetModal } from "@/components/BudgetModal";
 import { TransactionRow } from "@/components/TransactionRow";
 import { getCategoryConfig } from "@/constants/categories";
-import { useSupabase } from "@/hooks/useSupabase";
-import { getAccounts } from "@/lib/services/accounts";
-import { Budget, getBudget } from "@/lib/services/budgets";
-import { getTransactions, Transaction } from "@/lib/services/transactions";
+import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
+import { useBudgetQuery } from "@/hooks/queries/useBudgetQuery";
+import { useTransactionsQuery } from "@/hooks/queries/useTransactionsQuery";
+import { Transaction } from "@/lib/services/transactions";
 import { formatPrice } from "@/lib/utils";
 import { useUserStore } from "@/store/userStore";
 import { useUser } from "@clerk/expo";
@@ -12,7 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import { isSameMonth } from "date-fns";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -55,73 +55,59 @@ const QUICK_ACTIONS = [
 export default function HomeScreen() {
   const { user } = useUser();
   const router = useRouter();
-  const supabase = useSupabase();
   const currency = useUserStore((s) => s.currency);
 
-  const [totalBalance, setTotalBalance] = useState(0);
-  const [monthIncome, setMonthIncome] = useState(0);
-  const [monthExpense, setMonthExpense] = useState(0);
-  const [recentTransactions, setRecentTransactions] = useState<Transaction[]>(
-    []
-  );
-  const [monthTransactions, setMonthTransactions] = useState<Transaction[]>(
-    []
-  );
-  const [budget, setBudget] = useState<Budget | null>(null);
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
-  const loadData = useCallback(
-    async (isRefresh = false) => {
-      if (!user) return;
+  const {
+    data: accounts = [],
+    isLoading: accountsLoading,
+    isRefetching: accountsRefetching,
+    refetch: refetchAccounts,
+  } = useAccountsQuery();
+  const {
+    data: transactions = [],
+    isLoading: transactionsLoading,
+    isRefetching: transactionsRefetching,
+    refetch: refetchTransactions,
+  } = useTransactionsQuery();
+  const { data: budget = null, refetch: refetchBudget } = useBudgetQuery();
 
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
+  const loading = accountsLoading || transactionsLoading;
+  const refreshing = accountsRefetching || transactionsRefetching;
 
-      try {
-        const [accounts, transactions, budgetRow] = await Promise.all([
-          getAccounts(supabase, user.id),
-          getTransactions(supabase, user.id, {}),
-          getBudget(supabase, user.id),
-        ]);
-        setBudget(budgetRow);
+  const onRefresh = () => {
+    refetchAccounts();
+    refetchTransactions();
+    refetchBudget();
+  };
 
-        setTotalBalance(
-          accounts.reduce((sum, account) => sum + account.balance, 0)
-        );
-
-        const now = new Date();
-        const thisMonth = transactions.filter((tx) =>
-          isSameMonth(new Date(tx.date), now)
-        );
-
-        setMonthIncome(
-          thisMonth
-            .filter((tx) => tx.type === "INCOME")
-            .reduce((sum, tx) => sum + tx.amount, 0)
-        );
-        setMonthExpense(
-          thisMonth
-            .filter((tx) => tx.type === "EXPENSE")
-            .reduce((sum, tx) => sum + tx.amount, 0)
-        );
-
-        setRecentTransactions(transactions.slice(0, 5));
-        setMonthTransactions(thisMonth);
-      } catch {
-        // silently ignore - home screen shows zeros until the next refresh
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [user, supabase]
+  const totalBalance = useMemo(
+    () => accounts.reduce((sum, account) => sum + account.balance, 0),
+    [accounts]
   );
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const monthTransactions = useMemo(() => {
+    const now = new Date();
+    return transactions.filter((tx) => isSameMonth(new Date(tx.date), now));
+  }, [transactions]);
+
+  const monthIncome = useMemo(
+    () =>
+      monthTransactions
+        .filter((tx) => tx.type === "INCOME")
+        .reduce((sum, tx) => sum + tx.amount, 0),
+    [monthTransactions]
+  );
+  const monthExpense = useMemo(
+    () =>
+      monthTransactions
+        .filter((tx) => tx.type === "EXPENSE")
+        .reduce((sum, tx) => sum + tx.amount, 0),
+    [monthTransactions]
+  );
+
+  const recentTransactions = useMemo(() => transactions.slice(0, 5), [transactions]);
 
   const expenseBreakdown = useMemo(() => {
     const map: Record<string, number> = {};
@@ -146,10 +132,7 @@ export default function HomeScreen() {
         className="flex-1 bg-brand-body"
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => loadData(true)}
-          />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
         {/* Dark hero header */}
@@ -368,13 +351,8 @@ export default function HomeScreen() {
         <BudgetModal
           visible={budgetModalOpen}
           budget={budget}
-          userId={user.id}
-          supabase={supabase}
           onClose={() => setBudgetModalOpen(false)}
-          onSaved={() => {
-            setBudgetModalOpen(false);
-            loadData();
-          }}
+          onSaved={() => setBudgetModalOpen(false)}
         />
       )}
     </SafeAreaView>

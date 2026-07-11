@@ -1,7 +1,6 @@
-import { useSupabase } from "@/hooks/useSupabase";
+import { useBudgetQuery } from "@/hooks/queries/useBudgetQuery";
+import { useTransactionsQuery } from "@/hooks/queries/useTransactionsQuery";
 import { askAssistant } from "@/lib/services/assistant";
-import { getBudget } from "@/lib/services/budgets";
-import { getTransactions } from "@/lib/services/transactions";
 import { useUserStore } from "@/store/userStore";
 import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
@@ -58,8 +57,9 @@ function MessageBubble({ message }: { message: ChatMessage }) {
 
 export default function AssistantScreen() {
   const { user } = useUser();
-  const supabase = useSupabase();
   const currency = useUserStore((s) => s.currency);
+  const { refetch: refetchTransactions } = useTransactionsQuery();
+  const { refetch: refetchBudget } = useBudgetQuery();
 
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
@@ -77,10 +77,8 @@ export default function AssistantScreen() {
     setSending(true);
 
     try {
-      const [transactions, budget] = await Promise.all([
-        getTransactions(supabase, user.id, {}),
-        getBudget(supabase, user.id),
-      ]);
+      const [{ data: transactions = [] }, { data: budget = null }] =
+        await Promise.all([refetchTransactions(), refetchBudget()]);
       const reply = await askAssistant(text, transactions, budget, currency);
       setMessages((prev) => [
         ...prev,

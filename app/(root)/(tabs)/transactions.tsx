@@ -1,16 +1,11 @@
 import { TransactionRow } from "@/components/TransactionRow";
-import { useSupabase } from "@/hooks/useSupabase";
-import { Account, getAccounts } from "@/lib/services/accounts";
-import {
-  deleteTransaction,
-  getTransactions,
-  Transaction,
-  TransactionType,
-} from "@/lib/services/transactions";
-import { useUser } from "@clerk/expo";
+import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
+import { useTransactionsQuery } from "@/hooks/queries/useTransactionsQuery";
+import { useDeleteTransaction } from "@/hooks/mutations/useTransactionMutations";
+import { Transaction, TransactionType } from "@/lib/services/transactions";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -40,20 +35,12 @@ function currentMonthDays() {
 }
 
 export default function TransactionsScreen() {
-  const { user } = useUser();
-  const supabase = useSupabase();
   const router = useRouter();
 
   const [activeFilter, setActiveFilter] =
     useState<(typeof FILTERS)[number]>("All");
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState(false);
 
   const typeFilter: TransactionType | null =
     activeFilter === "Income"
@@ -62,37 +49,24 @@ export default function TransactionsScreen() {
       ? "EXPENSE"
       : null;
 
-  const loadData = useCallback(
-    async (isRefresh = false) => {
-      if (!user) return;
+  const {
+    data: transactions = [],
+    isLoading: transactionsLoading,
+    isRefetching: transactionsRefetching,
+    isError: transactionsError,
+    refetch: refetchTransactions,
+  } = useTransactionsQuery({ type: typeFilter, accountId: activeAccountId });
+  const { data: accounts = [], refetch: refetchAccounts } = useAccountsQuery();
+  const { mutateAsync: removeTransaction } = useDeleteTransaction();
 
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      setError(false);
+  const loading = transactionsLoading;
+  const refreshing = transactionsRefetching;
+  const error = transactionsError;
 
-      try {
-        const [txs, accs] = await Promise.all([
-          getTransactions(supabase, user.id, {
-            type: typeFilter,
-            accountId: activeAccountId,
-          }),
-          getAccounts(supabase, user.id),
-        ]);
-        setTransactions(txs);
-        setAccounts(accs);
-      } catch {
-        setError(true);
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [user, supabase, typeFilter, activeAccountId]
-  );
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const loadData = () => {
+    refetchTransactions();
+    refetchAccounts();
+  };
 
   const filteredTransactions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -134,18 +108,10 @@ export default function TransactionsScreen() {
           text: "Delete",
           style: "destructive",
           onPress: async () => {
-            const { error: deleteError } = await deleteTransaction(
-              supabase,
-              tx.id,
-              tx.account_id,
-              tx.amount,
-              tx.type
-            );
+            const { error: deleteError } = await removeTransaction(tx);
             if (deleteError) {
               Alert.alert("Error", "Couldn't delete this transaction.");
-              return;
             }
-            loadData();
           },
         },
       ]
@@ -282,10 +248,7 @@ export default function TransactionsScreen() {
             paddingBottom: 100,
           }}
           refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => loadData(true)}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={loadData} />
           }
           ListHeaderComponent={
             transactions.length > 0 ? (

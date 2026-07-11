@@ -1,5 +1,5 @@
-import { useSupabase } from "@/hooks/useSupabase";
-import { Budget, upsertBudget } from "@/lib/services/budgets";
+import { useUpsertBudget } from "@/hooks/mutations/useBudgetMutations";
+import { Budget } from "@/lib/services/budgets";
 import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -16,19 +16,15 @@ export function BudgetModal({
   budget,
   onClose,
   onSaved,
-  userId,
-  supabase,
 }: {
   visible: boolean;
   budget: Budget | null;
   onClose: () => void;
   onSaved: () => void;
-  userId: string;
-  supabase: ReturnType<typeof useSupabase>;
 }) {
   const [amount, setAmount] = useState("");
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { mutateAsync: upsertBudget, isPending: saving } = useUpsertBudget();
 
   useEffect(() => {
     if (visible) {
@@ -45,16 +41,13 @@ export function BudgetModal({
       return;
     }
 
-    setSaving(true);
     setError("");
     try {
-      await upsertBudget(supabase, userId, parsedAmount);
+      await upsertBudget(parsedAmount);
       onSaved();
     } catch (err) {
       console.error("Error saving budget:", err);
       setError("Something went wrong. Please try again.");
-    } finally {
-      setSaving(false);
     }
   };
 

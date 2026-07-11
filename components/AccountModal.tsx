@@ -1,11 +1,9 @@
-import { useSupabase } from "@/hooks/useSupabase";
 import {
-  Account,
-  AccountType,
-  createAccount,
-  deleteAccount,
-  updateAccount,
-} from "@/lib/services/accounts";
+  useCreateAccount,
+  useDeleteAccount,
+  useUpdateAccount,
+} from "@/hooks/mutations/useAccountMutations";
+import { Account, AccountType } from "@/lib/services/accounts";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -34,8 +32,6 @@ export function AccountModal({
   onSaved,
   onDeleted,
   onMadeDefault,
-  userId,
-  supabase,
 }: {
   visible: boolean;
   account: Account | null;
@@ -43,14 +39,17 @@ export function AccountModal({
   onSaved: () => void;
   onDeleted: () => void;
   onMadeDefault: () => void;
-  userId: string;
-  supabase: ReturnType<typeof useSupabase>;
 }) {
   const isEditing = !!account;
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>("CASH");
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const { mutateAsync: createAccount, isPending: creating } = useCreateAccount();
+  const { mutateAsync: updateAccount, isPending: updating } = useUpdateAccount();
+  const { mutateAsync: deleteAccount } = useDeleteAccount();
+
+  const saving = creating || updating;
 
   useEffect(() => {
     if (visible) {
@@ -65,26 +64,23 @@ export function AccountModal({
       setError("Please enter an account name.");
       return;
     }
-    setSaving(true);
     setError("");
     try {
       if (isEditing) {
-        await updateAccount(supabase, account.id, { name: name.trim(), type });
+        await updateAccount({ accountId: account.id, payload: { name: name.trim(), type } });
       } else {
-        await createAccount(supabase, userId, { name: name.trim(), type });
+        await createAccount({ name: name.trim(), type });
       }
       onSaved();
     } catch {
       setError("Something went wrong. Please try again.");
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
     if (!account) return;
     try {
-      const result = await deleteAccount(supabase, account.id);
+      const result = await deleteAccount({ accountId: account.id });
       if (result.deleted) {
         onDeleted();
         return;
@@ -102,7 +98,7 @@ export function AccountModal({
             style: "destructive",
             onPress: async () => {
               try {
-                await deleteAccount(supabase, account.id, { force: true });
+                await deleteAccount({ accountId: account.id, force: true });
                 onDeleted();
               } catch {
                 Alert.alert("Error", "Couldn't delete the account.");

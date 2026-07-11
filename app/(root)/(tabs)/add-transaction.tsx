@@ -1,19 +1,20 @@
 import { PillGroup } from "@/components/PillGroup";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/constants/categories";
-import { useSupabase } from "@/hooks/useSupabase";
-import { Account, getAccounts } from "@/lib/services/accounts";
+import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
+import { useCreateTransaction } from "@/hooks/mutations/useTransactionMutations";
+import { Account } from "@/lib/services/accounts";
 import {
   TransactionFormValues,
   transactionSchema,
 } from "@/lib/schemas/transaction";
-import { createTransaction, RecurringInterval } from "@/lib/services/transactions";
+import { RecurringInterval } from "@/lib/services/transactions";
 import { CalendarPicker } from "@/components/CalendarPicker";
 import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { addDays, addMonths, addWeeks, addYears, format } from "date-fns";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   ActivityIndicator,
@@ -60,13 +61,17 @@ const DEFAULT_VALUES = (accounts: Account[]): TransactionFormValues => ({
 
 export default function AddTransactionScreen() {
   const { user } = useUser();
-  const supabase = useSupabase();
   const router = useRouter();
   const params = useLocalSearchParams<{ action?: string }>();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loadingAccounts, setLoadingAccounts] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const {
+    data: accounts = [],
+    isLoading: loadingAccounts,
+    isError: accountsError,
+  } = useAccountsQuery();
+  const { mutateAsync: createTransaction, isPending: saving } =
+    useCreateTransaction();
+
   const [error, setError] = useState("");
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
@@ -92,23 +97,9 @@ export default function AddTransactionScreen() {
 
   const categories = type === "INCOME" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
-  const loadAccounts = useCallback(async () => {
-    if (!user) return;
-    setLoadingAccounts(true);
-    try {
-      const data = await getAccounts(supabase, user.id);
-      setAccounts(data);
-      resetForm(DEFAULT_VALUES(data));
-    } catch {
-      Alert.alert("Error", "Couldn't load your accounts.");
-    } finally {
-      setLoadingAccounts(false);
-    }
-  }, [supabase, user, resetForm]);
-
   useEffect(() => {
-    loadAccounts();
-  }, [loadAccounts]);
+    if (accounts.length > 0) resetForm(DEFAULT_VALUES(accounts));
+  }, [accounts, resetForm]);
 
   useEffect(() => {
     if (params.action === "scan") {
@@ -123,12 +114,11 @@ export default function AddTransactionScreen() {
   const onSubmit = async (values: TransactionFormValues) => {
     if (!user) return;
 
-    setSaving(true);
     setError("");
 
     const parsed = parseFloat(values.amount.replace(/,/g, ""));
 
-    const { error: createError } = await createTransaction(supabase, {
+    const { error: createError } = await createTransaction({
       user_id: user.id,
       account_id: values.accountId,
       type: values.type,
@@ -143,8 +133,6 @@ export default function AddTransactionScreen() {
         ? nextRecurringDate(values.date, values.recurringInterval).toISOString()
         : null,
     });
-
-    setSaving(false);
 
     if (createError) {
       setError("Something went wrong. Please try again.");
@@ -174,6 +162,13 @@ export default function AddTransactionScreen() {
         {loadingAccounts ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color="#4A9EFF" />
+          </View>
+        ) : accountsError ? (
+          <View className="flex-1 items-center justify-center px-10">
+            <Feather name="alert-circle" size={32} color="#FF6B4A" />
+            <Text className="text-brand-text-muted text-sm mt-3 text-center">
+              Couldn&apos;t load your accounts.
+            </Text>
           </View>
         ) : accounts.length === 0 ? (
           <View className="flex-1 items-center justify-center px-10">

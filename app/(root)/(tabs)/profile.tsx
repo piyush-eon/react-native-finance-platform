@@ -1,7 +1,9 @@
 import { AccountModal } from "@/components/AccountModal";
 import { CurrencyPicker } from "@/components/CurrencyPicker";
+import { useSetDefaultAccount } from "@/hooks/mutations/useAccountMutations";
+import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
 import { useSupabase } from "@/hooks/useSupabase";
-import { Account, AccountType, getAccounts, setDefaultAccount } from "@/lib/services/accounts";
+import { Account, AccountType } from "@/lib/services/accounts";
 import { formatPrice } from "@/lib/utils";
 import { useUserStore } from "@/store/userStore";
 import { useAuth, useUser } from "@clerk/expo";
@@ -9,7 +11,7 @@ import { Feather } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -86,29 +88,17 @@ export default function ProfileScreen() {
   const setCurrency = useUserStore((state) => state.setCurrency);
   const [biometricLock, setBiometricLock] = useState(false);
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
-  const fetchAccounts = useCallback(async () => {
-    if (!user) return;
-    setLoadingAccounts(true);
-    try {
-      const data = await getAccounts(supabase, user.id);
-      setAccounts(data);
-    } catch {
-      Alert.alert("Error", "Couldn't load your accounts.");
-    } finally {
-      setLoadingAccounts(false);
-    }
-  }, [supabase, user]);
-
-  useEffect(() => {
-    fetchAccounts();
-  }, [fetchAccounts]);
+  const {
+    data: accounts = [],
+    isLoading: loadingAccounts,
+    isError: accountsError,
+  } = useAccountsQuery();
+  const { mutateAsync: setDefaultAccount } = useSetDefaultAccount();
 
   const handlePickAvatar = async () => {
     if (!user) return;
@@ -168,11 +158,10 @@ export default function ProfileScreen() {
   };
 
   const handleMadeDefault = async () => {
-    if (!user || !editingAccount) return;
+    if (!editingAccount) return;
     try {
-      await setDefaultAccount(supabase, user.id, editingAccount.id);
+      await setDefaultAccount(editingAccount.id);
       closeModal();
-      fetchAccounts();
     } catch {
       Alert.alert("Error", "Couldn't set this as the default account.");
     }
@@ -248,6 +237,12 @@ export default function ProfileScreen() {
             <View className="bg-white px-4 py-5 items-center">
               <ActivityIndicator color="#5C5F68" />
             </View>
+          ) : accountsError ? (
+            <View className="bg-white px-4 py-5 items-center">
+              <Text className="text-brand-text-muted text-xs">
+                Couldn&apos;t load your accounts.
+              </Text>
+            </View>
           ) : (
             accounts.map((account) => (
               <Row
@@ -308,17 +303,9 @@ export default function ProfileScreen() {
         <AccountModal
           visible={modalVisible}
           account={editingAccount}
-          userId={user.id}
-          supabase={supabase}
           onClose={closeModal}
-          onSaved={() => {
-            closeModal();
-            fetchAccounts();
-          }}
-          onDeleted={() => {
-            closeModal();
-            fetchAccounts();
-          }}
+          onSaved={closeModal}
+          onDeleted={closeModal}
           onMadeDefault={handleMadeDefault}
         />
       )}
