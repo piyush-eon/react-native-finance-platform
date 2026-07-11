@@ -19,7 +19,10 @@ A full-stack budgeting app for iOS and Android built with Expo and Supabase — 
 - [Clerk](https://clerk.com/) for authentication
 - [Supabase](https://supabase.com/) (Postgres + Row Level Security) as the backend, authenticated via Clerk's native third-party auth integration (no Supabase JWT template needed)
 - [Google Gemini](https://ai.google.dev/) for receipt/voice extraction
-- NativeWind (Tailwind for React Native), Zustand, TanStack Query, react-hook-form + zod
+- NativeWind (Tailwind for React Native)
+- Zustand
+- TanStack Query
+- React Hook Form + ZOD
 
 ## Get started
 
