@@ -3,6 +3,7 @@ import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
 import { useTransactionsQuery } from "@/hooks/queries/useTransactionsQuery";
 import { useDeleteTransaction } from "@/hooks/mutations/useTransactionMutations";
 import { Transaction, TransactionType } from "@/lib/services/transactions";
+import { exportTransactionsToCsv } from "@/lib/utils/exportTransactions";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
@@ -41,6 +42,7 @@ export default function TransactionsScreen() {
     useState<(typeof FILTERS)[number]>("All");
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const typeFilter: TransactionType | null =
     activeFilter === "Income"
@@ -98,6 +100,22 @@ export default function TransactionsScreen() {
     });
   }, [transactions]);
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const { count } = await exportTransactionsToCsv(transactions);
+      if (count === 0) {
+        Alert.alert("Nothing to export", "No transactions in the export window.");
+      }
+    } catch (err) {
+      console.error("Export failed:", err);
+      Alert.alert("Error", "Couldn't export transactions.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleDelete = (tx: Transaction) => {
     Alert.alert(
       "Delete transaction",
@@ -126,10 +144,15 @@ export default function TransactionsScreen() {
             Transactions
           </Text>
           <TouchableOpacity
-            onPress={() => {}}
+            onPress={handleExport}
+            disabled={exporting}
             className="w-9 h-9 rounded-full bg-white border border-[#E8E6DF] items-center justify-center"
           >
-            <Feather name="download" size={15} color="#5C5F68" />
+            {exporting ? (
+              <ActivityIndicator size="small" color="#5C5F68" />
+            ) : (
+              <Feather name="download" size={15} color="#5C5F68" />
+            )}
           </TouchableOpacity>
         </View>
 
