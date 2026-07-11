@@ -1,6 +1,6 @@
 import { GradientIconButton } from "@/components/GradientIconButton";
 import { AI_GRADIENT, COLORS } from "@/constants/theme";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
@@ -80,7 +80,11 @@ export function ReceiptScannerModal({
               <Feather name="x" size={18} color="#fff" />
             </TouchableOpacity>
             <View className="flex-row items-center gap-1.5 bg-black/40 rounded-full px-3 py-1.5">
-              <Feather name="zap" size={11} color={COLORS.teal} />
+              <MaterialCommunityIcons
+                name="robot-outline"
+                size={12}
+                color={COLORS.teal}
+              />
               <Text className="text-white text-[11px] font-medium">
                 Align the receipt
               </Text>

@@ -4,7 +4,7 @@ import {
 } from "@/lib/services/extractTransaction";
 import { GradientIconButton } from "@/components/GradientIconButton";
 import { AI_GRADIENT, RECORDING_GRADIENT, COLORS } from "@/constants/theme";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { File } from "expo-file-system";
 import {
   RecordingPresets,
@@ -214,7 +214,11 @@ export function VoiceRecorderModal({
           ) : (
             <>
               <View className="flex-row items-center gap-1.5 mb-1">
-                <Feather name="zap" size={12} color={COLORS.teal} />
+                <MaterialCommunityIcons
+                  name="robot-outline"
+                  size={13}
+                  color={COLORS.teal}
+                />
                 <Text
                   style={{ color: COLORS.teal }}
                   className="text-[11px] font-semibold tracking-wide uppercase"

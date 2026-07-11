@@ -24,7 +24,8 @@ export default function TabsLayout() {
         <Label>Add</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="assistant">
-        <Icon sf="bolt.fill" />
+        {/* <Icon sf="cpu.fill" /> */}
+        <Icon sf="brain.head.profile" />
         <Label>Assistant</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="profile">
