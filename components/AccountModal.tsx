@@ -4,17 +4,10 @@ import {
   useUpdateAccount,
 } from "@/hooks/mutations/useAccountMutations";
 import { Account, AccountType } from "@/lib/services/accounts";
+import { COLORS } from "@/constants/theme";
+import { FormSheetModal } from "@/components/FormSheetModal";
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Alert, Text, TextInput, TouchableOpacity, View } from "react-native";
 
 const ACCOUNT_TYPES: AccountType[] = ["CASH", "BANK", "CREDIT_CARD", "SAVINGS"];
 
@@ -113,90 +106,73 @@ export function AccountModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        className="flex-1 justify-end bg-black/40"
-      >
-        <View className="bg-brand-body rounded-t-2xl px-5 pt-5 pb-8">
-          <Text className="text-brand-bg text-base font-semibold mb-4">
-            {isEditing ? "Edit account" : "Add account"}
-          </Text>
+    <FormSheetModal
+      visible={visible}
+      title={isEditing ? "Edit account" : "Add account"}
+      onClose={onClose}
+    >
+      <Text className="text-brand-bg text-xs font-medium mb-1.5">Name</Text>
+      <TextInput
+        value={name}
+        onChangeText={setName}
+        placeholder="e.g. HDFC Savings"
+        placeholderTextColor={COLORS.placeholder}
+        className="bg-white border border-[#E8E6DF] rounded-xl px-4 py-3.5 text-sm text-brand-bg mb-5"
+      />
 
-          <Text className="text-brand-bg text-xs font-medium mb-1.5">Name</Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="e.g. HDFC Savings"
-            placeholderTextColor="#8A8D96"
-            className="bg-white border border-[#E8E6DF] rounded-xl px-4 py-3.5 text-sm text-brand-bg mb-5"
-          />
-
-          <Text className="text-brand-bg text-xs font-medium mb-1.5">Type</Text>
-          <View className="flex-row flex-wrap gap-2 mb-5">
-            {ACCOUNT_TYPES.map((t) => (
-              <TouchableOpacity
-                key={t}
-                onPress={() => setType(t)}
-                className={`px-3.5 py-2 rounded-full border ${
-                  type === t
-                    ? "bg-brand-bg border-brand-bg"
-                    : "bg-white border-[#E8E6DF]"
-                }`}
-              >
-                <Text
-                  className={`text-xs font-medium ${
-                    type === t ? "text-white" : "text-brand-bg"
-                  }`}
-                >
-                  {ACCOUNT_TYPE_LABEL[t]}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {error ? (
-            <Text className="text-brand-coral text-xs mb-3">{error}</Text>
-          ) : null}
-
+      <Text className="text-brand-bg text-xs font-medium mb-1.5">Type</Text>
+      <View className="flex-row flex-wrap gap-2 mb-5">
+        {ACCOUNT_TYPES.map((t) => (
           <TouchableOpacity
-            onPress={handleSave}
-            disabled={saving}
-            className="bg-brand-bg rounded-xl py-4 items-center mb-3"
-            activeOpacity={0.85}
+            key={t}
+            onPress={() => setType(t)}
+            className={`px-3.5 py-2 rounded-full border ${
+              type === t
+                ? "bg-brand-bg border-brand-bg"
+                : "bg-white border-[#E8E6DF]"
+            }`}
           >
-            <Text className="text-white text-sm font-semibold">
-              {saving ? "Saving…" : isEditing ? "Save changes" : "Add account"}
+            <Text
+              className={`text-xs font-medium ${
+                type === t ? "text-white" : "text-brand-bg"
+              }`}
+            >
+              {ACCOUNT_TYPE_LABEL[t]}
             </Text>
           </TouchableOpacity>
+        ))}
+      </View>
 
-          {isEditing && !account.is_default && (
-            <TouchableOpacity
-              onPress={onMadeDefault}
-              className="py-3 items-center"
-            >
-              <Text className="text-brand-blue text-sm font-medium">
-                Make default
-              </Text>
-            </TouchableOpacity>
-          )}
+      {error ? (
+        <Text className="text-brand-coral text-xs mb-3">{error}</Text>
+      ) : null}
 
-          {isEditing && (
-            <TouchableOpacity
-              onPress={handleDelete}
-              className="py-3 items-center"
-            >
-              <Text className="text-brand-coral text-sm font-medium">
-                Delete account
-              </Text>
-            </TouchableOpacity>
-          )}
+      <TouchableOpacity
+        onPress={handleSave}
+        disabled={saving}
+        className="bg-brand-bg rounded-xl py-4 items-center mb-3"
+        activeOpacity={0.85}
+      >
+        <Text className="text-white text-sm font-semibold">
+          {saving ? "Saving…" : isEditing ? "Save changes" : "Add account"}
+        </Text>
+      </TouchableOpacity>
 
-          <TouchableOpacity onPress={onClose} className="py-2 items-center">
-            <Text className="text-brand-text-secondary text-sm">Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      {isEditing && !account.is_default && (
+        <TouchableOpacity onPress={onMadeDefault} className="py-3 items-center">
+          <Text className="text-brand-blue text-sm font-medium">
+            Make default
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {isEditing && (
+        <TouchableOpacity onPress={handleDelete} className="py-3 items-center">
+          <Text className="text-brand-coral text-sm font-medium">
+            Delete account
+          </Text>
+        </TouchableOpacity>
+      )}
+    </FormSheetModal>
   );
 }

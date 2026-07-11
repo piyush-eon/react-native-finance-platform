@@ -1,18 +1,30 @@
+import { AIActionCard } from "@/components/AIActionCard";
+import { CalendarPicker } from "@/components/CalendarPicker";
+import { AI_GRADIENT, AI_GRADIENT_REVERSE } from "@/constants/theme";
 import { PillGroup } from "@/components/PillGroup";
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/constants/categories";
-import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
+import { ReceiptScannerModal } from "@/components/ReceiptScannerModal";
+import { VoiceRecorderModal } from "@/components/VoiceRecorderModal";
+import {
+  CategoryKey,
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+} from "@/constants/categories";
 import { useCreateTransaction } from "@/hooks/mutations/useTransactionMutations";
-import { Account } from "@/lib/services/accounts";
+import { useAccountsQuery } from "@/hooks/queries/useAccountsQuery";
 import {
   TransactionFormValues,
   transactionSchema,
 } from "@/lib/schemas/transaction";
-import { RecurringInterval } from "@/lib/services/transactions";
-import { CalendarPicker } from "@/components/CalendarPicker";
+import { Account } from "@/lib/services/accounts";
+import {
+  ExtractedTransaction,
+  extractTransactionFromReceipt,
+} from "@/lib/services/extractTransaction";
+import { InputMethod, RecurringInterval } from "@/lib/services/transactions";
 import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { addDays, addMonths, addWeeks, addYears, format } from "date-fns";
+import { addDays, addMonths, addWeeks, addYears, format, isValid } from "date-fns";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -74,6 +86,11 @@ export default function AddTransactionScreen() {
 
   const [error, setError] = useState("");
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [inputMethod, setInputMethod] = useState<InputMethod>("MANUAL");
+  const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   const {
     control,
@@ -101,12 +118,62 @@ export default function AddTransactionScreen() {
     if (accounts.length > 0) resetForm(DEFAULT_VALUES(accounts));
   }, [accounts, resetForm]);
 
+  const applyExtraction = (result: ExtractedTransaction) => {
+    const categoryList =
+      result.type === "INCOME" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    const isValidCategory = (key: CategoryKey | null): key is CategoryKey =>
+      !!key && categoryList.some((c) => c.key === key);
+
+    if (result.type) setValue("type", result.type);
+    if (isValidCategory(result.category)) setValue("category", result.category);
+    if (result.amount != null) setValue("amount", String(result.amount));
+    if (result.description) setValue("description", result.description);
+    if (result.date) {
+      const parsedDate = new Date(result.date);
+      if (isValid(parsedDate) && parsedDate <= new Date()) {
+        setValue("date", parsedDate);
+      }
+    }
+
+    const missing = [
+      result.amount == null && "amount",
+      !isValidCategory(result.category) && "category",
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      Alert.alert(
+        "Review before saving",
+        `Couldn't confidently read the ${missing.join(" and ")}. Please fill it in.`
+      );
+    }
+  };
+
+  const handleReceiptCaptured = async (base64: string, mimeType: string) => {
+    setScannerOpen(false);
+    setScanning(true);
+    try {
+      const extracted = await extractTransactionFromReceipt(base64, mimeType);
+      applyExtraction(extracted);
+      setInputMethod("RECEIPT_SCAN");
+    } catch (err) {
+      console.error("Receipt scan failed:", err);
+      Alert.alert("Error", "Couldn't read that receipt. Try again or enter it manually.");
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleVoiceExtracted = (result: ExtractedTransaction) => {
+    applyExtraction(result);
+    setVoiceTranscript(result.transcript);
+    setInputMethod("VOICE");
+  };
+
   useEffect(() => {
     if (params.action === "scan") {
-      Alert.alert("Coming soon", "Receipt scan is coming soon.");
+      setScannerOpen(true);
       router.setParams({ action: undefined });
     } else if (params.action === "voice") {
-      Alert.alert("Coming soon", "Voice log is coming soon.");
+      setVoiceModalOpen(true);
       router.setParams({ action: undefined });
     }
   }, [params.action, router]);
@@ -126,7 +193,8 @@ export default function AddTransactionScreen() {
       category: values.category,
       description: values.description?.trim() || null,
       date: values.date.toISOString(),
-      input_method: "MANUAL",
+      input_method: inputMethod,
+      voice_transcript: inputMethod === "VOICE" ? voiceTranscript : null,
       is_recurring: values.isRecurring,
       recurring_interval: values.isRecurring ? values.recurringInterval : null,
       next_recurring_date: values.isRecurring
@@ -140,6 +208,8 @@ export default function AddTransactionScreen() {
     }
 
     resetForm(DEFAULT_VALUES(accounts));
+    setInputMethod("MANUAL");
+    setVoiceTranscript(null);
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -180,8 +250,29 @@ export default function AddTransactionScreen() {
         ) : (
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 100 }}
+            contentContainerStyle={{
+              paddingHorizontal: 20,
+              paddingBottom: 100,
+            }}
           >
+            {/* AI capture shortcuts */}
+            <View className="flex-row gap-2.5 mb-4">
+              <AIActionCard
+                icon="camera"
+                title="Scan receipt"
+                subtitle="Snap a photo"
+                colors={AI_GRADIENT}
+                onPress={() => setScannerOpen(true)}
+              />
+              <AIActionCard
+                icon="mic"
+                title="Voice log"
+                subtitle="Just say it"
+                colors={AI_GRADIENT_REVERSE}
+                onPress={() => setVoiceModalOpen(true)}
+              />
+            </View>
+
             {/* Type toggle */}
             <View className="flex-row bg-white rounded-xl border border-[#E8E6DF] p-1 mb-4">
               {TYPE_OPTIONS.map((t) => (
@@ -202,7 +293,9 @@ export default function AddTransactionScreen() {
                 >
                   <Text
                     className={`text-xs font-medium ${
-                      type === t.key ? "text-white" : "text-brand-text-secondary"
+                      type === t.key
+                        ? "text-white"
+                        : "text-brand-text-secondary"
                     }`}
                   >
                     {t.label}
@@ -315,7 +408,9 @@ export default function AddTransactionScreen() {
               </View>
               <View
                 className={`w-10 h-6 rounded-full justify-center px-0.5 ${
-                  isRecurring ? "bg-brand-bg items-end" : "bg-[#E8E6DF] items-start"
+                  isRecurring
+                    ? "bg-brand-bg items-end"
+                    : "bg-[#E8E6DF] items-start"
                 }`}
               >
                 <View className="w-5 h-5 rounded-full bg-white" />
@@ -373,6 +468,27 @@ export default function AddTransactionScreen() {
           </ScrollView>
         )}
       </KeyboardAvoidingView>
+
+      {scanning && (
+        <View className="absolute inset-0 items-center justify-center bg-black/40">
+          <View className="bg-white rounded-2xl px-6 py-5 items-center">
+            <ActivityIndicator color="#4A9EFF" />
+            <Text className="text-brand-bg text-sm mt-3">Reading receipt…</Text>
+          </View>
+        </View>
+      )}
+
+      <VoiceRecorderModal
+        visible={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onExtracted={handleVoiceExtracted}
+      />
+
+      <ReceiptScannerModal
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onCaptured={handleReceiptCaptured}
+      />
     </SafeAreaView>
   );
 }

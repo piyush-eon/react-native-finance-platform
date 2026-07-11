@@ -107,7 +107,10 @@ export default function HomeScreen() {
     [monthTransactions]
   );
 
-  const recentTransactions = useMemo(() => transactions.slice(0, 5), [transactions]);
+  const recentTransactions = useMemo(
+    () => transactions.slice(0, 5),
+    [transactions]
+  );
 
   const expenseBreakdown = useMemo(() => {
     const map: Record<string, number> = {};

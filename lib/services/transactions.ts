@@ -43,6 +43,7 @@ export type NewTransaction = {
   description?: string | null;
   date: string;
   input_method: InputMethod;
+  voice_transcript?: string | null;
   is_recurring?: boolean;
   recurring_interval?: RecurringInterval | null;
   next_recurring_date?: string | null;

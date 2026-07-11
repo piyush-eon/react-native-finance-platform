@@ -47,7 +47,20 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Welth to access your photos to set a profile picture."
+          "photosPermission": "Allow Welth to access your photos to set a profile picture or scan a receipt.",
+          "cameraPermission": "Allow Welth to access your camera to scan receipts."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Welth to access your microphone to log transactions by voice."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Welth to access your camera to scan receipts."
         }
       ]
     ],
