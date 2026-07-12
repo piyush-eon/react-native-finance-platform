@@ -1,20 +1,13 @@
 import {
   CATEGORY_KEYS_EXPENSE,
   CATEGORY_KEYS_INCOME,
-  CategoryKey,
 } from "@/constants/categories";
+import type { ExtractedTransaction } from "@/types/transaction";
+
+export type { ExtractedTransaction } from "@/types/transaction";
 
 const GEMINI_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
-
-export type ExtractedTransaction = {
-  type: "EXPENSE" | "INCOME" | null;
-  amount: number | null;
-  category: CategoryKey | null;
-  description: string | null;
-  date: string | null;
-  transcript: string | null;
-};
 
 const RESPONSE_SCHEMA = {
   type: "object",
