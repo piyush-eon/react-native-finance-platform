@@ -2,7 +2,7 @@ import type { CategoryKey } from "@/constants/categories";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type TransactionType = "INCOME" | "EXPENSE";
-export type InputMethod = "MANUAL" | "RECEIPT_SCAN" | "VOICE" | "PDF_IMPORT";
+export type InputMethod = "MANUAL" | "RECEIPT_SCAN" | "VOICE";
 
 export type Transaction = {
   id: string;
@@ -19,10 +19,6 @@ export type Transaction = {
   voice_transcript: string | null;
   is_flagged: boolean;
   flag_reason: string | null;
-  is_recurring: boolean;
-  recurring_interval: string | null;
-  next_recurring_date: string | null;
-  last_processed: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -31,8 +27,6 @@ export type TransactionFilters = {
   type?: TransactionType | null;
   accountId?: string | null;
 };
-
-export type RecurringInterval = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 
 export type NewTransaction = {
   user_id: string;
@@ -44,9 +38,6 @@ export type NewTransaction = {
   date: string;
   input_method: InputMethod;
   voice_transcript?: string | null;
-  is_recurring?: boolean;
-  recurring_interval?: RecurringInterval | null;
-  next_recurring_date?: string | null;
 };
 
 export async function getTransactions(

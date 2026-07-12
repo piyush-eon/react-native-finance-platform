@@ -20,11 +20,11 @@ import {
   ExtractedTransaction,
   extractTransactionFromReceipt,
 } from "@/lib/services/extractTransaction";
-import { InputMethod, RecurringInterval } from "@/lib/services/transactions";
+import { InputMethod } from "@/lib/services/transactions";
 import { useUser } from "@clerk/expo";
 import { Feather } from "@expo/vector-icons";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { addDays, addMonths, addWeeks, addYears, format, isValid } from "date-fns";
+import { format, isValid } from "date-fns";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -41,24 +41,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-const RECURRING_INTERVALS: { key: RecurringInterval; label: string }[] = [
-  { key: "DAILY", label: "Daily" },
-  { key: "WEEKLY", label: "Weekly" },
-  { key: "MONTHLY", label: "Monthly" },
-  { key: "YEARLY", label: "Yearly" },
-];
-
 const TYPE_OPTIONS = [
   { key: "EXPENSE" as const, label: "Expense" },
   { key: "INCOME" as const, label: "Income" },
 ];
-
-function nextRecurringDate(from: Date, interval: RecurringInterval) {
-  if (interval === "DAILY") return addDays(from, 1);
-  if (interval === "WEEKLY") return addWeeks(from, 1);
-  if (interval === "MONTHLY") return addMonths(from, 1);
-  return addYears(from, 1);
-}
 
 const DEFAULT_VALUES = (accounts: Account[]): TransactionFormValues => ({
   type: "EXPENSE",
@@ -67,8 +53,6 @@ const DEFAULT_VALUES = (accounts: Account[]): TransactionFormValues => ({
   accountId: accounts[0]?.id ?? "",
   description: "",
   date: new Date(),
-  isRecurring: false,
-  recurringInterval: "MONTHLY",
 });
 
 export default function AddTransactionScreen() {
@@ -109,8 +93,6 @@ export default function AddTransactionScreen() {
   const category = watch("category");
   const accountId = watch("accountId");
   const date = watch("date");
-  const isRecurring = watch("isRecurring");
-  const recurringInterval = watch("recurringInterval");
 
   const categories = type === "INCOME" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
@@ -195,11 +177,6 @@ export default function AddTransactionScreen() {
       date: values.date.toISOString(),
       input_method: inputMethod,
       voice_transcript: inputMethod === "VOICE" ? voiceTranscript : null,
-      is_recurring: values.isRecurring,
-      recurring_interval: values.isRecurring ? values.recurringInterval : null,
-      next_recurring_date: values.isRecurring
-        ? nextRecurringDate(values.date, values.recurringInterval).toISOString()
-        : null,
     });
 
     if (createError) {
@@ -394,43 +371,6 @@ export default function AddTransactionScreen() {
               </View>
             )}
             {!datePickerOpen && <View className="mb-4" />}
-
-            {/* Recurring */}
-            <TouchableOpacity
-              onPress={() => setValue("isRecurring", !isRecurring)}
-              className="flex-row items-center justify-between bg-white border border-[#E8E6DF] rounded-xl px-4 py-3.5 mb-4"
-            >
-              <View className="flex-row items-center gap-2">
-                <Feather name="repeat" size={15} color="#4A9EFF" />
-                <Text className="text-sm text-brand-bg">
-                  Repeat this transaction
-                </Text>
-              </View>
-              <View
-                className={`w-10 h-6 rounded-full justify-center px-0.5 ${
-                  isRecurring
-                    ? "bg-brand-bg items-end"
-                    : "bg-[#E8E6DF] items-start"
-                }`}
-              >
-                <View className="w-5 h-5 rounded-full bg-white" />
-              </View>
-            </TouchableOpacity>
-
-            {isRecurring && (
-              <>
-                <Text className="text-brand-bg text-xs font-medium mb-1.5">
-                  Repeats
-                </Text>
-                <View className="mb-4">
-                  <PillGroup
-                    options={RECURRING_INTERVALS}
-                    value={recurringInterval}
-                    onChange={(key) => setValue("recurringInterval", key)}
-                  />
-                </View>
-              </>
-            )}
 
             {/* Description */}
             <Text className="text-brand-bg text-xs font-medium mb-1.5">

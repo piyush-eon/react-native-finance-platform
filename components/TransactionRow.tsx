@@ -12,7 +12,6 @@ const INPUT_METHOD_ICON: Record<
   MANUAL: "edit-3",
   RECEIPT_SCAN: "camera",
   VOICE: "mic",
-  PDF_IMPORT: "file-text",
 };
 
 export function TransactionRow({

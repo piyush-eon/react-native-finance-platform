@@ -129,15 +129,11 @@ create table transactions (
   description text,
   date timestamp with time zone not null default now(),
   status text not null default 'COMPLETED',
-  input_method text not null default 'MANUAL', -- 'MANUAL' | 'RECEIPT_SCAN' | 'VOICE' | 'PDF_IMPORT'
+  input_method text not null default 'MANUAL', -- 'MANUAL' | 'RECEIPT_SCAN' | 'VOICE'
   receipt_url text,
   voice_transcript text,
   is_flagged boolean not null default false,
   flag_reason text,
-  is_recurring boolean not null default false,
-  recurring_interval text, -- 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
-  next_recurring_date timestamp with time zone,
-  last_processed timestamp with time zone,
   created_at timestamp with time zone default now(),
   updated_at timestamp with time zone default now()
 );

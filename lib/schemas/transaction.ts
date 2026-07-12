@@ -1,5 +1,4 @@
 import { CategoryKey } from "@/constants/categories";
-import { RecurringInterval } from "@/lib/services/transactions";
 import { z } from "zod";
 
 export const transactionSchema = z.object({
@@ -15,8 +14,6 @@ export const transactionSchema = z.object({
   accountId: z.string().min(1, "Select an account."),
   description: z.string().optional(),
   date: z.date(),
-  isRecurring: z.boolean(),
-  recurringInterval: z.custom<RecurringInterval>((v) => typeof v === "string"),
 });
 
 export type TransactionFormValues = z.infer<typeof transactionSchema>;
