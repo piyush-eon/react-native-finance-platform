@@ -130,7 +130,6 @@ create table transactions (
   date timestamp with time zone not null default now(),
   status text not null default 'COMPLETED',
   input_method text not null default 'MANUAL', -- 'MANUAL' | 'RECEIPT_SCAN' | 'VOICE'
-  receipt_url text,
   voice_transcript text,
   is_flagged boolean not null default false,
   flag_reason text,
@@ -159,6 +158,7 @@ create table budgets (
   user_id text not null unique references users(clerk_id) on delete cascade,
   amount numeric not null,
   last_alert_sent timestamp with time zone,
+  last_alert_threshold numeric, -- last budget-usage % (80 or 100) emailed for, resets each calendar month
   created_at timestamp with time zone default now(),
   updated_at timestamp with time zone default now()
 );
@@ -174,3 +174,65 @@ on budgets for all
 using (user_id = auth.jwt()->>'sub')
 with check (user_id = auth.jwt()->>'sub');
 ```
+
+## Budget alerts & weekly tips
+
+Two Supabase Edge Functions in `supabase/functions/` run on a schedule and email the user via [Resend](https://resend.com/):
+
+- **`check-budget-alerts`** — runs daily, emails a user the first time they cross 80% and again the first time they cross 100% of their monthly budget (tracked via `last_alert_sent`/`last_alert_threshold`, resets each calendar month).
+- **`weekly-tips`** — runs every Monday, asks Gemini for a few short, personalized tips based on each user's last 7 days of transactions and emails them.
+
+Neither is called from the app — they're standalone, timer-driven backend jobs that live entirely on Supabase.
+
+### Setup
+
+1. **Link the project** (one-time; skip if using the dashboard only)
+
+   ```bash
+   npx supabase login
+   npx supabase init
+   npx supabase link --project-ref <your-project-ref>
+   ```
+
+2. **Apply the DB schema** — Supabase dashboard → SQL Editor → run `scripts/schema.sql`.
+
+3. **Deploy the two edge functions** — either:
+
+   ```bash
+   npx supabase functions deploy check-budget-alerts
+   npx supabase functions deploy weekly-tips
+   ```
+
+   or from the dashboard: **Edge Functions → Deploy a new function**, paste in the contents of the corresponding `index.ts` (and the files under `_shared/`), and give it the same name as the folder — no CLI required.
+
+4. **Set secrets** (project-wide, covers both functions) — either `npx supabase secrets set KEY=value` per line below, or dashboard → **Edge Functions → Secrets**:
+
+   ```
+   RESEND_API_KEY=
+   RESEND_FROM_EMAIL=        # "Welth <alerts@yourdomain.com>" once you verify a domain in Resend;
+                              # until then, use "Welth <onboarding@resend.dev>" — the address must
+                              # stay onboarding@resend.dev and only delivers to the email you signed
+                              # up with, but the display name (the "Welth" part) is yours to set
+   GEMINI_API_KEY=           # same Gemini key as EXPO_PUBLIC_GEMINI_API_KEY, without the EXPO_PUBLIC_ prefix
+   EMAIL_LOGO_URL=           # any public URL to the Welth logo, used in the email header;
+                              # omit this secret entirely to fall back to a text "Welth" wordmark
+   ```
+
+   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically in the edge function runtime — Supabase reserves the `SUPABASE_` prefix, so you can't (and don't need to) set these yourself.
+
+5. **Schedule them** — SQL Editor → run `scripts/cron_jobs.sql`, after filling in your real project URL and service-role key in the two `vault.create_secret(...)` calls at the top.
+
+Once done: `check-budget-alerts` runs daily at 9am UTC, `weekly-tips` runs Mondays at 9am UTC.
+
+### Testing without waiting for the schedule
+
+Easiest way: dashboard → **Edge Functions** → select the function → use the built-in test/invoke panel to trigger it on demand and see the response and logs right there.
+
+CLI alternative: `curl` the deployed URL directly (this CLI version has no `functions invoke` subcommand):
+
+```bash
+curl -i --location --request POST 'https://<project-ref>.supabase.co/functions/v1/check-budget-alerts' \
+  --header 'Authorization: Bearer <anon-or-service-role-key>'
+```
+
+A response of `{"sent": 0}` just means no user currently qualifies — for `check-budget-alerts` you need a test user whose spend is ≥80% of their budget, for `weekly-tips` a test user with a transaction in the last 7 days. `last_alert_sent`/`last_alert_threshold` block repeat sends within the same month, so reset them on your test budget row between runs if you want to re-trigger the same threshold.

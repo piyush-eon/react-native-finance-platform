@@ -15,7 +15,6 @@ export type Transaction = {
   date: string;
   status: string;
   input_method: InputMethod;
-  receipt_url: string | null;
   voice_transcript: string | null;
   is_flagged: boolean;
   flag_reason: string | null;

@@ -61,7 +61,6 @@ create table transactions (
   date timestamp with time zone not null default now(),
   status text not null default 'COMPLETED',
   input_method text not null default 'MANUAL', -- 'MANUAL' | 'RECEIPT_SCAN' | 'VOICE'
-  receipt_url text,
   voice_transcript text,
   is_flagged boolean not null default false,
   flag_reason text,
@@ -84,6 +83,7 @@ create table budgets (
   user_id text not null unique references users(clerk_id) on delete cascade,
   amount numeric not null,
   last_alert_sent timestamp with time zone,
+  last_alert_threshold numeric, -- last budget-usage % (e.g. 80 or 100) an email was sent for, resets each calendar month
   created_at timestamp with time zone default now(),
   updated_at timestamp with time zone default now()
 );
