@@ -7,6 +7,8 @@ declare
   v_user_id text;
   v_account_id uuid;
   v_hdfc_account_id uuid;
+  v_cash_account_id uuid;
+  v_credit_account_id uuid;
   v_now timestamptz := now();
   v_day int;
   v_expense_categories text[] := array['food', 'groceries', 'transport', 'shopping', 'entertainment', 'utilities'];
@@ -17,25 +19,27 @@ begin
     raise exception 'No user found with clerk_id %. Update target_clerk_id and re-run.', target_clerk_id;
   end if;
 
-  -- reuse default account if it exists, otherwise create one
-  select id into v_account_id from accounts where user_id = v_user_id and is_default = true limit 1;
-  if v_account_id is null then
-    insert into accounts (user_id, name, type, balance, is_default)
-    values (v_user_id, 'Main Account', 'BANK', 0, true)
-    returning id into v_account_id;
-  end if;
-
-  -- reuse HDFC Savings account if it exists, otherwise create one
-  select id into v_hdfc_account_id from accounts where user_id = v_user_id and name = 'HDFC Savings' limit 1;
-  if v_hdfc_account_id is null then
-    insert into accounts (user_id, name, type, balance, is_default)
-    values (v_user_id, 'HDFC Savings', 'SAVINGS', 0, false)
-    returning id into v_hdfc_account_id;
-  end if;
-
-  -- clear out any previous seed data for this user so the script is re-runnable
+  -- wipe any previous seed data for this user so the script is re-runnable
   delete from transactions where user_id = v_user_id;
   delete from budgets where user_id = v_user_id;
+  delete from accounts where user_id = v_user_id;
+
+  -- ── Accounts: Cash, Bank, Credit Card, Savings ────────────────────────
+  insert into accounts (user_id, name, type, balance, is_default)
+  values (v_user_id, 'SBI Bank', 'BANK', 0, true)
+  returning id into v_account_id;
+
+  insert into accounts (user_id, name, type, balance, is_default)
+  values (v_user_id, 'HDFC Savings', 'SAVINGS', 0, false)
+  returning id into v_hdfc_account_id;
+
+  insert into accounts (user_id, name, type, balance, is_default)
+  values (v_user_id, 'Wallet Cash', 'CASH', 0, false)
+  returning id into v_cash_account_id;
+
+  insert into accounts (user_id, name, type, balance, is_default)
+  values (v_user_id, 'HDFC Credit Card', 'CREDIT_CARD', 0, false)
+  returning id into v_credit_account_id;
 
   -- ── Transactions: last 6 months, mixed income + expense ──────────────
   insert into transactions (user_id, account_id, type, amount, category, description, date, input_method)
@@ -112,22 +116,32 @@ begin
     (v_user_id, v_hdfc_account_id, 'EXPENSE', 1200, 'subscriptions', 'Annual subscriptions', v_now - interval '1 month', 'MANUAL'),
     (v_user_id, v_hdfc_account_id, 'EXPENSE', 4500, 'travel', 'Weekend trip', v_now - interval '10 days', 'MANUAL');
 
-  -- keep account balances consistent with seeded transactions
-  update accounts
-  set balance = (
-    select coalesce(sum(case when type = 'INCOME' then amount else -amount end), 0)
-    from transactions
-    where account_id = v_account_id
-  )
-  where id = v_account_id;
+  -- Wallet Cash: small everyday cash spends
+  insert into transactions (user_id, account_id, type, amount, category, description, date, input_method)
+  values
+    (v_user_id, v_cash_account_id, 'INCOME', 3000, 'other_income', 'ATM withdrawal', v_now - interval '25 days', 'MANUAL'),
+    (v_user_id, v_cash_account_id, 'EXPENSE', 450, 'food', 'Street food', v_now - interval '20 days', 'MANUAL'),
+    (v_user_id, v_cash_account_id, 'EXPENSE', 600, 'transport', 'Auto rides', v_now - interval '14 days', 'MANUAL'),
+    (v_user_id, v_cash_account_id, 'EXPENSE', 350, 'entertainment', 'Arcade', v_now - interval '7 days', 'MANUAL'),
+    (v_user_id, v_cash_account_id, 'EXPENSE', 200, 'food', 'Tea & snacks', v_now - interval '2 days', 'MANUAL');
 
-  update accounts
-  set balance = (
-    select coalesce(sum(case when type = 'INCOME' then amount else -amount end), 0)
-    from transactions
-    where account_id = v_hdfc_account_id
-  )
-  where id = v_hdfc_account_id;
+  -- HDFC Credit Card: a month of card spending
+  insert into transactions (user_id, account_id, type, amount, category, description, date, input_method)
+  values
+    (v_user_id, v_credit_account_id, 'EXPENSE', 5200, 'shopping', 'Online shopping', v_now - interval '20 days', 'MANUAL'),
+    (v_user_id, v_credit_account_id, 'EXPENSE', 2800, 'food', 'Dining out', v_now - interval '15 days', 'MANUAL'),
+    (v_user_id, v_credit_account_id, 'EXPENSE', 1500, 'subscriptions', 'Streaming subscriptions', v_now - interval '10 days', 'MANUAL'),
+    (v_user_id, v_credit_account_id, 'EXPENSE', 3200, 'travel', 'Flight booking', v_now - interval '5 days', 'MANUAL'),
+    (v_user_id, v_credit_account_id, 'INCOME', 4000, 'other_income', 'Cashback reward', v_now - interval '3 days', 'MANUAL');
+
+  -- keep account balances consistent with seeded transactions
+  update accounts a
+  set balance = coalesce((
+    select sum(case when t.type = 'INCOME' then t.amount else -t.amount end)
+    from transactions t
+    where t.account_id = a.id
+  ), 0)
+  where a.user_id = v_user_id;
 
   -- ── Budget: single monthly budget for the user ────────────────────────
   insert into budgets (user_id, amount)

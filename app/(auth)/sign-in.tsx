@@ -1,7 +1,8 @@
-import { zodResolver } from "@hookform/resolvers/zod";
+import { codeSchema, SignInFormValues, signInSchema } from "@/lib/schemas/auth";
 import { useSignIn } from "@clerk/expo";
-import { codeSchema, signInSchema, SignInFormValues } from "@/lib/schemas/auth";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useRouter } from "expo-router";
+import React from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   ActivityIndicator,
@@ -14,7 +15,7 @@ import {
   View,
 } from "react-native";
 
-export default function SignInScreen() {
+export default function SignIn() {
   const { signIn, errors, fetchStatus } = useSignIn();
   const router = useRouter();
 
@@ -79,7 +80,7 @@ export default function SignInScreen() {
         },
       });
     } else {
-      console.error("Sign-in attempt not complete:", signIn);
+      console.error("Sign-up attempt not complete:", signIn);
     }
   };
 
@@ -104,16 +105,17 @@ export default function SignInScreen() {
           <Controller
             control={codeControl}
             name="code"
-            render={({ field: { value, onChange } }) => (
-              <TextInput
-                className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-4 text-[#1A1D26]"
-                placeholder="Enter verification code"
-                placeholderTextColor="#8A8D96"
-                keyboardType="number-pad"
-                value={value}
-                onChangeText={onChange}
-              />
-            )}
+            render={({ field: { value, onChange } }) => {
+              return (
+                <TextInput
+                  className="border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-2 text-[#1A1D26]"
+                  placeholder="Enter verification code"
+                  placeholderTextColor="#8A8D96"
+                  value={value}
+                  onChangeText={onChange}
+                />
+              );
+            }}
           />
           {codeErrors.code && (
             <Text className="text-brand-coral mb-4 text-sm">
@@ -140,7 +142,7 @@ export default function SignInScreen() {
 
           <TouchableOpacity
             onPress={() => signIn.mfa.sendEmailCode()}
-            className="py-2 mb-2"
+            className="py-2"
           >
             <Text className="text-brand-blue text-sm">I need a new code</Text>
           </TouchableOpacity>
@@ -174,17 +176,18 @@ export default function SignInScreen() {
         <Controller
           control={control}
           name="email"
-          render={({ field: { value, onChange } }) => (
-            <TextInput
-              className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-1 text-[#1A1D26]"
-              placeholder="Email address"
-              placeholderTextColor="#8A8D96"
-              value={value}
-              onChangeText={onChange}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-          )}
+          render={({ field: { value, onChange } }) => {
+            return (
+              <TextInput
+                className="border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-2 text-[#1A1D26]"
+                placeholder="Email Address"
+                placeholderTextColor="#8A8D96"
+                value={value}
+                onChangeText={onChange}
+                autoCapitalize="none"
+              />
+            );
+          }}
         />
         {formErrors.email && (
           <Text className="text-brand-coral mb-4 text-sm">
@@ -200,16 +203,18 @@ export default function SignInScreen() {
         <Controller
           control={control}
           name="password"
-          render={({ field: { value, onChange } }) => (
-            <TextInput
-              className="w-full border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-1 text-[#1A1D26]"
-              placeholder="Password"
-              placeholderTextColor="#8A8D96"
-              value={value}
-              onChangeText={onChange}
-              secureTextEntry
-            />
-          )}
+          render={({ field: { value, onChange } }) => {
+            return (
+              <TextInput
+                className="border border-[#E8E6DF] bg-white rounded-xl px-4 py-3 mb-2 text-[#1A1D26]"
+                placeholder="Password"
+                placeholderTextColor="#8A8D96"
+                value={value}
+                onChangeText={onChange}
+                secureTextEntry
+              />
+            );
+          }}
         />
         {formErrors.password && (
           <Text className="text-brand-coral mb-4 text-sm">

@@ -62,7 +62,9 @@
         {
           "cameraPermission": "Allow Welth to access your camera to scan receipts."
         }
-      ]
+      ],
+      "expo-asset",
+      "@clerk/expo"
     ],
     "experiments": {
       "typedRoutes": true,
